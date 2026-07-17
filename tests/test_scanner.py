@@ -43,7 +43,7 @@ def test_scan_network_returns_only_online_devices(monkeypatch: pytest.MonkeyPatc
     assert [d.ip for d in result] == ["10.0.0.5"]
 
 
-def test_scan_network_invokes_callback_for_each_online_device(
+def test_scan_network_invokes_on_result_for_each_online_device(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def fake_fetch_device(ip: str, credentials: object, timeout: float) -> Device:
@@ -52,7 +52,28 @@ def test_scan_network_invokes_callback_for_each_online_device(
     monkeypatch.setattr(tasmota_client, "fetch_device", fake_fetch_device)
 
     seen: list[str] = []
-    scanner.scan_network(["10.0.0.4", "10.0.0.5"], on_device_found=lambda d: seen.append(d.ip))
+    scanner.scan_network(["10.0.0.4", "10.0.0.5"], on_result=lambda d: seen.append(d.ip))
+
+    assert sorted(seen) == ["10.0.0.4", "10.0.0.5"]
+
+
+def test_scan_network_invokes_on_result_for_offline_devices_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression test: callers need offline results too.
+
+    A previously known device that stopped answering must still be
+    reported so the GUI can flip its row from "unbekannt"/stale to
+    "nicht erreichbar" instead of silently keeping the old state forever.
+    """
+
+    def fake_fetch_device(ip: str, credentials: object, timeout: float) -> Device:
+        return Device(ip=ip, status=DeviceStatus.OFFLINE)
+
+    monkeypatch.setattr(tasmota_client, "fetch_device", fake_fetch_device)
+
+    seen: list[str] = []
+    scanner.scan_network(["10.0.0.4", "10.0.0.5"], on_result=lambda d: seen.append(d.ip))
 
     assert sorted(seen) == ["10.0.0.4", "10.0.0.5"]
 

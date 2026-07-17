@@ -52,16 +52,51 @@ def test_firmware_display_placeholder_when_version_missing() -> None:
 
 
 def test_auth_gated_button_state_disabled_when_auth_needed() -> None:
-    assert logic.auth_gated_button_state(needs_auth=True) == "disabled"
+    result = logic.auth_gated_button_state(DeviceStatus.ONLINE, needs_auth=True)
+
+    assert result == "disabled"
 
 
 def test_auth_gated_button_state_enabled_when_auth_ok() -> None:
-    assert logic.auth_gated_button_state(needs_auth=False) == "normal"
+    result = logic.auth_gated_button_state(DeviceStatus.ONLINE, needs_auth=False)
+
+    assert result == "normal"
+
+
+def test_auth_gated_button_state_disabled_when_offline() -> None:
+    result = logic.auth_gated_button_state(DeviceStatus.OFFLINE, needs_auth=False)
+
+    assert result == "disabled"
+
+
+def test_auth_gated_button_state_disabled_when_unknown() -> None:
+    result = logic.auth_gated_button_state(DeviceStatus.UNKNOWN, needs_auth=False)
+
+    assert result == "disabled"
 
 
 def test_update_button_disabled_when_auth_needed() -> None:
     result = logic.update_button_state(
-        needs_auth=True, firmware_version="13.4.0", latest_version="14.4.0"
+        DeviceStatus.ONLINE, needs_auth=True, firmware_version="13.4.0", latest_version="14.4.0"
+    )
+
+    assert result == "disabled"
+
+
+def test_update_button_disabled_when_offline() -> None:
+    result = logic.update_button_state(
+        DeviceStatus.OFFLINE,
+        needs_auth=False,
+        firmware_version="13.4.0",
+        latest_version="14.4.0",
+    )
+
+    assert result == "disabled"
+
+
+def test_update_button_disabled_when_unknown() -> None:
+    result = logic.update_button_state(
+        DeviceStatus.UNKNOWN, needs_auth=False, firmware_version="", latest_version=None
     )
 
     assert result == "disabled"
@@ -69,7 +104,10 @@ def test_update_button_disabled_when_auth_needed() -> None:
 
 def test_update_button_disabled_when_already_latest() -> None:
     result = logic.update_button_state(
-        needs_auth=False, firmware_version="14.4.0", latest_version="14.4.0"
+        DeviceStatus.ONLINE,
+        needs_auth=False,
+        firmware_version="14.4.0",
+        latest_version="14.4.0",
     )
 
     assert result == "disabled"
@@ -77,7 +115,10 @@ def test_update_button_disabled_when_already_latest() -> None:
 
 def test_update_button_enabled_when_newer_version_available() -> None:
     result = logic.update_button_state(
-        needs_auth=False, firmware_version="13.4.0", latest_version="14.4.0"
+        DeviceStatus.ONLINE,
+        needs_auth=False,
+        firmware_version="13.4.0",
+        latest_version="14.4.0",
     )
 
     assert result == "normal"
@@ -85,7 +126,7 @@ def test_update_button_enabled_when_newer_version_available() -> None:
 
 def test_update_button_enabled_when_latest_version_unknown() -> None:
     result = logic.update_button_state(
-        needs_auth=False, firmware_version="13.4.0", latest_version=None
+        DeviceStatus.ONLINE, needs_auth=False, firmware_version="13.4.0", latest_version=None
     )
 
     assert result == "normal"
@@ -93,7 +134,7 @@ def test_update_button_enabled_when_latest_version_unknown() -> None:
 
 def test_update_button_enabled_when_firmware_version_unknown() -> None:
     result = logic.update_button_state(
-        needs_auth=False, firmware_version="", latest_version="14.4.0"
+        DeviceStatus.ONLINE, needs_auth=False, firmware_version="", latest_version="14.4.0"
     )
 
     assert result == "normal"

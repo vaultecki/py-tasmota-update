@@ -14,7 +14,7 @@ from typing import Any
 from tasmota_update import crypto_store, firmware_check, scanner, tasmota_client
 from tasmota_update.gui import dialogs
 from tasmota_update.gui.device_row import DeviceRow
-from tasmota_update.models import Device, DeviceCredentials, StoreData, TasmotaResult
+from tasmota_update.models import Device, DeviceCredentials, DeviceStatus, StoreData, TasmotaResult
 
 _POLL_INTERVAL_MS = 100
 
@@ -142,9 +142,15 @@ class TasmotaApp:
         hosts = scanner.subnet_hosts(local_ip)
 
         def report(device: Device) -> None:
-            self._queue.put(_Event("scan_progress", device))
+            # Create a new row for newly discovered devices, but also
+            # update already-known ones (e.g. from stored credentials)
+            # even when they didn't answer this time - otherwise a device
+            # that's temporarily offline keeps showing its stale/"unbekannt"
+            # state forever instead of flipping to "nicht erreichbar".
+            if device.status == DeviceStatus.ONLINE or device.ip in self.devices:
+                self._queue.put(_Event("scan_progress", device))
 
-        scanner.scan_network(hosts, credentials_lookup=self.credentials.get, on_device_found=report)
+        scanner.scan_network(hosts, credentials_lookup=self.credentials.get, on_result=report)
         self._queue.put(_Event("scan_done"))
 
     def _check_latest_version_worker(self) -> None:

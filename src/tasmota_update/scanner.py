@@ -42,13 +42,19 @@ def scan_network(
     credentials_lookup: Callable[[str], DeviceCredentials | None] | None = None,
     max_workers: int = DEFAULT_MAX_WORKERS,
     timeout: float = tasmota_client.SCAN_TIMEOUT,
-    on_device_found: Callable[[Device], None] | None = None,
+    on_result: Callable[[Device], None] | None = None,
 ) -> list[Device]:
     """Probe every address in ``hosts`` in parallel, returning reachable Tasmota devices.
 
-    ``on_device_found`` is invoked (from a worker thread) as soon as each
-    online device is found - useful for streaming results to a GUI via a
-    thread-safe queue instead of waiting for the full scan to finish.
+    ``on_result`` is invoked (from a worker thread) for *every* probed
+    address, online or not - useful for streaming results to a GUI via a
+    thread-safe queue instead of waiting for the full scan to finish. A
+    device that was already known but no longer answers must still be
+    reported so its row can flip to "nicht erreichbar" instead of being
+    silently left at its previous/unknown state. Callers that only care
+    about newly discovered devices should filter on
+    ``device.status == DeviceStatus.ONLINE`` themselves - the returned
+    list already does that filtering for the final result.
     """
     found: list[Device] = []
 
@@ -62,7 +68,7 @@ def scan_network(
             device = future.result()
             if device.status == DeviceStatus.ONLINE:
                 found.append(device)
-                if on_device_found:
-                    on_device_found(device)
+            if on_result:
+                on_result(device)
 
     return found

@@ -80,10 +80,12 @@ class DeviceRow(ttk.Frame):
         )
         self.update_button.configure(
             state=update_button_state(
-                device.needs_auth, device.firmware_version, self._latest_version
+                device.status, device.needs_auth, device.firmware_version, self._latest_version
             )
         )
-        self.config_button.configure(state=auth_gated_button_state(device.needs_auth))
+        self.config_button.configure(
+            state=auth_gated_button_state(device.status, device.needs_auth)
+        )
 
     def set_latest_version(self, latest_version: str | None) -> None:
         self._latest_version = latest_version

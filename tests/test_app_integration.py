@@ -122,6 +122,68 @@ def test_update_and_config_buttons_enabled_once_authenticated(app: TasmotaApp) -
     assert str(row.config_button["state"]) == "normal"
 
 
+def test_buttons_disabled_while_status_unknown(app: TasmotaApp) -> None:
+    app._ensure_device("10.0.0.215")
+
+    row = app.rows["10.0.0.215"]
+    assert app.devices["10.0.0.215"].status == DeviceStatus.UNKNOWN
+    assert str(row.update_button["state"]) == "disabled"
+    assert str(row.config_button["state"]) == "disabled"
+
+
+def test_scan_updates_known_but_unreachable_device_to_offline(
+    app: TasmotaApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression test for a device known from stored credentials that is
+    currently powered off / unreachable.
+
+    scan_network used to only report devices it found ONLINE, so a known
+    device that didn't answer this scan was silently skipped: its row
+    stayed at the initial "unbekannt" placeholder forever (with buttons
+    enabled) instead of flipping to "nicht erreichbar".
+    """
+    app._ensure_device("10.0.0.215")
+    row = app.rows["10.0.0.215"]
+
+    def fake_scan_network(
+        hosts: object, credentials_lookup: object = None, on_result: object = None, **kwargs: object
+    ) -> list[Device]:
+        assert callable(on_result)
+        on_result(Device(ip="10.0.0.215", status=DeviceStatus.OFFLINE))
+        return []
+
+    monkeypatch.setattr(scanner, "scan_network", fake_scan_network)
+
+    app._scan_worker()
+    app._poll_queue()
+
+    assert app.devices["10.0.0.215"].status == DeviceStatus.OFFLINE
+    assert row.status_var.get() == "nicht erreichbar"
+    assert str(row.update_button["state"]) == "disabled"
+    assert str(row.config_button["state"]) == "disabled"
+
+
+def test_scan_does_not_create_row_for_unknown_offline_ip(
+    app: TasmotaApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An IP that isn't already known and doesn't answer must not clutter
+    the list - only genuinely discovered (online) devices get a new row."""
+
+    def fake_scan_network(
+        hosts: object, credentials_lookup: object = None, on_result: object = None, **kwargs: object
+    ) -> list[Device]:
+        assert callable(on_result)
+        on_result(Device(ip="10.0.0.250", status=DeviceStatus.OFFLINE))
+        return []
+
+    monkeypatch.setattr(scanner, "scan_network", fake_scan_network)
+
+    app._scan_worker()
+    app._poll_queue()
+
+    assert "10.0.0.250" not in app.rows
+
+
 def test_on_latest_version_updates_existing_rows(app: TasmotaApp) -> None:
     app._update_device_row(
         Device(ip="10.0.0.9", status=DeviceStatus.ONLINE, firmware_version="13.4.0")

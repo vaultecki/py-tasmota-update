@@ -49,22 +49,29 @@ def firmware_display(status: DeviceStatus, needs_auth: bool, firmware_version: s
     return firmware_version or "-"
 
 
-def auth_gated_button_state(needs_auth: bool) -> str:
-    """Tk widget state for buttons that require working credentials to succeed."""
-    return "disabled" if needs_auth else "normal"
+def auth_gated_button_state(status: DeviceStatus, needs_auth: bool) -> str:
+    """Tk widget state for buttons that need a reachable, authenticated device.
+
+    Disabled unless the device is confirmed online, since anything else
+    (unknown/offline) would just fail with a connection error.
+    """
+    if status != DeviceStatus.ONLINE or needs_auth:
+        return "disabled"
+    return "normal"
 
 
 def update_button_state(
-    needs_auth: bool, firmware_version: str, latest_version: str | None
+    status: DeviceStatus, needs_auth: bool, firmware_version: str, latest_version: str | None
 ) -> str:
     """Tk widget state for the "Update" button.
 
-    Disabled when unauthenticated, or when we can positively confirm the
-    device already runs the latest known Tasmota version. If either
-    version is unknown (e.g. the GitHub check failed), fail open and
-    leave the button enabled rather than blocking a legitimate update.
+    Disabled when the device isn't confirmed online, unauthenticated, or
+    when we can positively confirm it already runs the latest known
+    Tasmota version. If the version is unknown (e.g. the GitHub check
+    failed), fail open on the version check specifically and leave the
+    button enabled rather than blocking a legitimate update.
     """
-    if needs_auth:
+    if status != DeviceStatus.ONLINE or needs_auth:
         return "disabled"
     if (
         latest_version
