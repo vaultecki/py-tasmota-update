@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tasmota_update import scanner
 from tasmota_update.gui import dialogs
 from tasmota_update.gui.app import TasmotaApp
 from tasmota_update.models import Device, DeviceCredentials, DeviceStatus, StoreData
@@ -18,7 +19,11 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def app(tmp_path: Path) -> Iterator[TasmotaApp]:
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TasmotaApp]:
+    # TasmotaApp triggers a real network scan on startup; stub it out so
+    # tests don't hit the network or race a background thread.
+    monkeypatch.setattr(scanner, "scan_network", lambda *args, **kwargs: [])
+
     root = tk.Tk()
     root.withdraw()
     application = TasmotaApp(
@@ -79,6 +84,22 @@ def test_on_edit_credentials_cancelled_does_not_refresh(
 
     assert "10.0.0.7" not in app.credentials
     assert refreshed_ips == []
+
+
+def test_app_triggers_scan_on_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scan_calls: list[bool] = []
+    monkeypatch.setattr(TasmotaApp, "_on_scan", lambda self: scan_calls.append(True))
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        TasmotaApp(root, StoreData(), "unused-password", store_path=tmp_path / "store.enc")
+    finally:
+        root.destroy()
+
+    assert scan_calls == [True]
 
 
 def test_rows_are_sorted_numerically_by_ip(app: TasmotaApp) -> None:

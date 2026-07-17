@@ -60,6 +60,7 @@ class TasmotaApp:
             self._ensure_device(ip)
 
         self.root.after(_POLL_INTERVAL_MS, self._poll_queue)
+        self._on_scan()
 
     # -- UI construction ---------------------------------------------------
 
