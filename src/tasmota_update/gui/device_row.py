@@ -12,6 +12,7 @@ from tasmota_update.gui.logic import (
     firmware_display,
     status_color,
     status_label,
+    update_button_state,
 )
 from tasmota_update.models import Device
 
@@ -27,9 +28,11 @@ class DeviceRow(ttk.Frame):
         on_apply_config: Callable[[str], None],
         on_edit_credentials: Callable[[str], None],
         on_remove: Callable[[str], None],
+        latest_version: str | None = None,
     ) -> None:
         super().__init__(parent, padding=4, relief="groove")
         self.ip = device.ip
+        self._latest_version = latest_version
 
         self.indicator = tk.Canvas(self, width=14, height=14, highlightthickness=0)
         self.indicator.grid(row=0, column=0, padx=(0, 6))
@@ -68,12 +71,20 @@ class DeviceRow(ttk.Frame):
         self.update_device(device)
 
     def update_device(self, device: Device) -> None:
+        self._device = device
         self.name_var.set(device_display_name(device.ip, device.module_name))
         self.status_var.set(status_label(device.status))
         self.indicator.itemconfig(self._dot, fill=status_color(device.status))
         self.firmware_var.set(
             firmware_display(device.status, device.needs_auth, device.firmware_version)
         )
-        button_state = auth_gated_button_state(device.needs_auth)
-        self.update_button.configure(state=button_state)
-        self.config_button.configure(state=button_state)
+        self.update_button.configure(
+            state=update_button_state(
+                device.needs_auth, device.firmware_version, self._latest_version
+            )
+        )
+        self.config_button.configure(state=auth_gated_button_state(device.needs_auth))
+
+    def set_latest_version(self, latest_version: str | None) -> None:
+        self._latest_version = latest_version
+        self.update_device(self._device)

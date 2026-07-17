@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 
+from tasmota_update import firmware_check
 from tasmota_update.models import DeviceStatus
 
 STATUS_LABELS: dict[DeviceStatus, str] = {
@@ -51,3 +52,24 @@ def firmware_display(status: DeviceStatus, needs_auth: bool, firmware_version: s
 def auth_gated_button_state(needs_auth: bool) -> str:
     """Tk widget state for buttons that require working credentials to succeed."""
     return "disabled" if needs_auth else "normal"
+
+
+def update_button_state(
+    needs_auth: bool, firmware_version: str, latest_version: str | None
+) -> str:
+    """Tk widget state for the "Update" button.
+
+    Disabled when unauthenticated, or when we can positively confirm the
+    device already runs the latest known Tasmota version. If either
+    version is unknown (e.g. the GitHub check failed), fail open and
+    leave the button enabled rather than blocking a legitimate update.
+    """
+    if needs_auth:
+        return "disabled"
+    if (
+        latest_version
+        and firmware_version
+        and not firmware_check.is_update_available(firmware_version, latest_version)
+    ):
+        return "disabled"
+    return "normal"

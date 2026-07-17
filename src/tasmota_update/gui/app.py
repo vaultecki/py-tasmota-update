@@ -11,7 +11,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any
 
-from tasmota_update import crypto_store, scanner, tasmota_client
+from tasmota_update import crypto_store, firmware_check, scanner, tasmota_client
 from tasmota_update.gui import dialogs
 from tasmota_update.gui.device_row import DeviceRow
 from tasmota_update.models import Device, DeviceCredentials, StoreData, TasmotaResult
@@ -42,6 +42,7 @@ class TasmotaApp:
         self.default_config = store_data.default_config
         self.devices: dict[str, Device] = {}
         self.rows: dict[str, DeviceRow] = {}
+        self.latest_firmware_version: str | None = None
         self._queue: queue.Queue[_Event] = queue.Queue()
 
         root.title("Tasmota Steckdosen")
@@ -61,6 +62,7 @@ class TasmotaApp:
 
         self.root.after(_POLL_INTERVAL_MS, self._poll_queue)
         self._on_scan()
+        threading.Thread(target=self._check_latest_version_worker, daemon=True).start()
 
     # -- UI construction ---------------------------------------------------
 
@@ -110,6 +112,7 @@ class TasmotaApp:
                 on_apply_config=self._on_apply_config_one,
                 on_edit_credentials=self._on_edit_credentials,
                 on_remove=self._on_remove_device,
+                latest_version=self.latest_firmware_version,
             )
             row.pack(fill="x", pady=1)
             self.rows[ip] = row
@@ -144,6 +147,10 @@ class TasmotaApp:
         scanner.scan_network(hosts, credentials_lookup=self.credentials.get, on_device_found=report)
         self._queue.put(_Event("scan_done"))
 
+    def _check_latest_version_worker(self) -> None:
+        version = firmware_check.fetch_latest_version()
+        self._queue.put(_Event("latest_version", version))
+
     def _on_add_device(self) -> None:
         ip = dialogs.ask_new_device_ip(self.root)
         if ip is None:
@@ -169,9 +176,22 @@ class TasmotaApp:
 
     def _update_all_worker(self, ips: list[str]) -> None:
         for ip in ips:
-            result = tasmota_client.trigger_upgrade(ip, self.credentials.get(ip))
-            self._queue.put(_Event("update_result", (ip, result)))
+            self._queue.put(_Event("update_result", (ip, self._trigger_upgrade_if_needed(ip))))
         self._queue.put(_Event("bulk_update_done"))
+
+    def _trigger_upgrade_if_needed(self, ip: str) -> TasmotaResult:
+        """Skip the OTA trigger if we can positively confirm the device is already current."""
+        device = self.devices.get(ip)
+        if device is not None and not self._device_needs_update(device):
+            return TasmotaResult(success=True, message="Bereits aktuell, übersprungen")
+        return tasmota_client.trigger_upgrade(ip, self.credentials.get(ip))
+
+    def _device_needs_update(self, device: Device) -> bool:
+        if not self.latest_firmware_version or not device.firmware_version:
+            return True
+        return firmware_check.is_update_available(
+            device.firmware_version, self.latest_firmware_version
+        )
 
     def _on_edit_default_config(self) -> None:
         new_config = dialogs.ask_default_config(self.root, self.default_config)
@@ -187,8 +207,7 @@ class TasmotaApp:
         threading.Thread(target=self._update_one_worker, args=(ip,), daemon=True).start()
 
     def _update_one_worker(self, ip: str) -> None:
-        result = tasmota_client.trigger_upgrade(ip, self.credentials.get(ip))
-        self._queue.put(_Event("update_result", (ip, result)))
+        self._queue.put(_Event("update_result", (ip, self._trigger_upgrade_if_needed(ip))))
 
     def _on_apply_config_one(self, ip: str) -> None:
         self._status_var.set(f"Sende Standardkonfig an {ip} ...")
@@ -260,6 +279,19 @@ class TasmotaApp:
             self._on_result(ip, result)
         elif event.kind == "bulk_update_done":
             self._status_var.set("Alle Updates ausgelöst.")
+        elif event.kind == "latest_version":
+            self._on_latest_version(event.payload)
+
+    def _on_latest_version(self, version: str | None) -> None:
+        self.latest_firmware_version = version
+        for row in self.rows.values():
+            row.set_latest_version(version)
+        if version:
+            self._status_var.set(f"Aktuelle Tasmota-Version laut GitHub: {version}")
+        else:
+            self._status_var.set(
+                "Aktuelle Tasmota-Version konnte nicht ermittelt werden (offline?)."
+            )
 
     def _on_result(self, ip: str, result: TasmotaResult) -> None:
         prefix = "OK" if result.success else "Fehler"

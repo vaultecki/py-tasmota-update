@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from tasmota_update import scanner
+from tasmota_update import firmware_check, scanner, tasmota_client
 from tasmota_update.gui import dialogs
 from tasmota_update.gui.app import TasmotaApp
-from tasmota_update.models import Device, DeviceCredentials, DeviceStatus, StoreData
+from tasmota_update.models import Device, DeviceCredentials, DeviceStatus, StoreData, TasmotaResult
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DISPLAY"),
@@ -20,9 +20,11 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TasmotaApp]:
-    # TasmotaApp triggers a real network scan on startup; stub it out so
-    # tests don't hit the network or race a background thread.
+    # TasmotaApp triggers a real network scan and a GitHub version check on
+    # startup; stub both out so tests don't hit the network or race a
+    # background thread.
     monkeypatch.setattr(scanner, "scan_network", lambda *args, **kwargs: [])
+    monkeypatch.setattr(firmware_check, "fetch_latest_version", lambda *args, **kwargs: None)
 
     root = tk.Tk()
     root.withdraw()
@@ -91,6 +93,7 @@ def test_app_triggers_scan_on_startup(
 ) -> None:
     scan_calls: list[bool] = []
     monkeypatch.setattr(TasmotaApp, "_on_scan", lambda self: scan_calls.append(True))
+    monkeypatch.setattr(firmware_check, "fetch_latest_version", lambda *args, **kwargs: None)
 
     root = tk.Tk()
     root.withdraw()
@@ -117,6 +120,80 @@ def test_update_and_config_buttons_enabled_once_authenticated(app: TasmotaApp) -
     row = app.rows["10.0.0.8"]
     assert str(row.update_button["state"]) == "normal"
     assert str(row.config_button["state"]) == "normal"
+
+
+def test_on_latest_version_updates_existing_rows(app: TasmotaApp) -> None:
+    app._update_device_row(
+        Device(ip="10.0.0.9", status=DeviceStatus.ONLINE, firmware_version="13.4.0")
+    )
+    row = app.rows["10.0.0.9"]
+    assert str(row.update_button["state"]) == "normal"
+
+    app._on_latest_version("13.4.0")
+
+    assert app.latest_firmware_version == "13.4.0"
+    assert str(row.update_button["state"]) == "disabled"
+
+
+def test_device_needs_update_true_when_latest_unknown(app: TasmotaApp) -> None:
+    device = Device(ip="10.0.0.9", status=DeviceStatus.ONLINE, firmware_version="13.4.0")
+
+    assert app._device_needs_update(device) is True
+
+
+def test_device_needs_update_false_when_already_current(app: TasmotaApp) -> None:
+    app.latest_firmware_version = "13.4.0"
+    device = Device(ip="10.0.0.9", status=DeviceStatus.ONLINE, firmware_version="13.4.0")
+
+    assert app._device_needs_update(device) is False
+
+
+def test_trigger_upgrade_if_needed_skips_up_to_date_device(
+    app: TasmotaApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app.latest_firmware_version = "13.4.0"
+    app.devices["10.0.0.9"] = Device(
+        ip="10.0.0.9", status=DeviceStatus.ONLINE, firmware_version="13.4.0"
+    )
+
+    upgrade_calls: list[str] = []
+
+    def fake_trigger_upgrade(
+        ip: str, credentials: DeviceCredentials | None = None
+    ) -> TasmotaResult:
+        upgrade_calls.append(ip)
+        return TasmotaResult(success=True, message="ok")
+
+    monkeypatch.setattr(tasmota_client, "trigger_upgrade", fake_trigger_upgrade)
+
+    result = app._trigger_upgrade_if_needed("10.0.0.9")
+
+    assert upgrade_calls == []
+    assert result.success is True
+
+
+def test_trigger_upgrade_if_needed_triggers_outdated_device(
+    app: TasmotaApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app.latest_firmware_version = "14.4.0"
+    app.devices["10.0.0.9"] = Device(
+        ip="10.0.0.9", status=DeviceStatus.ONLINE, firmware_version="13.4.0"
+    )
+
+    upgrade_calls: list[str] = []
+
+    def fake_trigger_upgrade(
+        ip: str, credentials: DeviceCredentials | None = None
+    ) -> TasmotaResult:
+        upgrade_calls.append(ip)
+        return TasmotaResult(success=True, message="ok")
+
+    monkeypatch.setattr(tasmota_client, "trigger_upgrade", fake_trigger_upgrade)
+
+    result = app._trigger_upgrade_if_needed("10.0.0.9")
+
+    assert upgrade_calls == ["10.0.0.9"]
+    assert result.success is True
 
 
 def test_rows_are_sorted_numerically_by_ip(app: TasmotaApp) -> None:

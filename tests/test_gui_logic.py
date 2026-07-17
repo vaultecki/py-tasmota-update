@@ -57,3 +57,43 @@ def test_auth_gated_button_state_disabled_when_auth_needed() -> None:
 
 def test_auth_gated_button_state_enabled_when_auth_ok() -> None:
     assert logic.auth_gated_button_state(needs_auth=False) == "normal"
+
+
+def test_update_button_disabled_when_auth_needed() -> None:
+    result = logic.update_button_state(
+        needs_auth=True, firmware_version="13.4.0", latest_version="14.4.0"
+    )
+
+    assert result == "disabled"
+
+
+def test_update_button_disabled_when_already_latest() -> None:
+    result = logic.update_button_state(
+        needs_auth=False, firmware_version="14.4.0", latest_version="14.4.0"
+    )
+
+    assert result == "disabled"
+
+
+def test_update_button_enabled_when_newer_version_available() -> None:
+    result = logic.update_button_state(
+        needs_auth=False, firmware_version="13.4.0", latest_version="14.4.0"
+    )
+
+    assert result == "normal"
+
+
+def test_update_button_enabled_when_latest_version_unknown() -> None:
+    result = logic.update_button_state(
+        needs_auth=False, firmware_version="13.4.0", latest_version=None
+    )
+
+    assert result == "normal"
+
+
+def test_update_button_enabled_when_firmware_version_unknown() -> None:
+    result = logic.update_button_state(
+        needs_auth=False, firmware_version="", latest_version="14.4.0"
+    )
+
+    assert result == "normal"
