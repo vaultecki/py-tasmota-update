@@ -1,0 +1,39 @@
+"""Pure helper functions used by the GUI, kept free of Tkinter for testability."""
+
+from __future__ import annotations
+
+import ipaddress
+
+from tasmota_update.models import DeviceStatus
+
+STATUS_LABELS: dict[DeviceStatus, str] = {
+    DeviceStatus.ONLINE: "erreichbar",
+    DeviceStatus.OFFLINE: "nicht erreichbar",
+    DeviceStatus.UNKNOWN: "unbekannt",
+}
+
+STATUS_COLORS: dict[DeviceStatus, str] = {
+    DeviceStatus.ONLINE: "#2e7d32",
+    DeviceStatus.OFFLINE: "#c62828",
+    DeviceStatus.UNKNOWN: "#9e9e9e",
+}
+
+
+def is_valid_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text.strip())
+    except ValueError:
+        return False
+    return True
+
+
+def status_label(status: DeviceStatus) -> str:
+    return STATUS_LABELS[status]
+
+
+def status_color(status: DeviceStatus) -> str:
+    return STATUS_COLORS[status]
+
+
+def device_display_name(ip: str, module_name: str) -> str:
+    return f"{ip}  ({module_name})" if module_name else ip

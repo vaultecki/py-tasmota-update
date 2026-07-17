@@ -1,0 +1,137 @@
+"""HTTP client for the Tasmota web/command API.
+
+Tasmota's HTTP API accepts commands via ``GET /cm?cmnd=<command>`` and,
+when a ``WebPassword`` is configured on the device, authenticates via the
+``user``/``password`` query parameters (not HTTP Basic Auth).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import requests
+
+from tasmota_update.models import (
+    DefaultConfig,
+    Device,
+    DeviceCredentials,
+    DeviceStatus,
+    TasmotaResult,
+)
+
+DEFAULT_TIMEOUT = 5.0
+SCAN_TIMEOUT = 0.4
+
+
+class TasmotaClientError(Exception):
+    """Raised when a Tasmota device cannot be reached or returns an error."""
+
+
+def _build_params(cmnd: str, credentials: DeviceCredentials | None) -> dict[str, str]:
+    params = {"cmnd": cmnd}
+    if credentials and credentials.username:
+        params["user"] = credentials.username
+        params["password"] = credentials.password
+    return params
+
+
+def send_command(
+    ip: str,
+    cmnd: str,
+    credentials: DeviceCredentials | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
+) -> dict[str, Any]:
+    """Send a single command to a Tasmota device and return the parsed JSON body."""
+    url = f"http://{ip}/cm"
+    try:
+        response = requests.get(url, params=_build_params(cmnd, credentials), timeout=timeout)
+        response.raise_for_status()
+        result: dict[str, Any] = response.json()
+    except requests.RequestException as exc:
+        raise TasmotaClientError(f"{ip}: request failed ({exc})") from exc
+    except ValueError as exc:
+        raise TasmotaClientError(f"{ip}: response was not valid JSON") from exc
+    return result
+
+
+def is_tasmota_response(payload: dict[str, Any]) -> bool:
+    """Heuristic to tell a Tasmota status reply apart from an unrelated HTTP server."""
+    return "Status" in payload or "StatusSNS" in payload or "WARNING" in payload
+
+
+def probe(
+    ip: str, credentials: DeviceCredentials | None = None, timeout: float = SCAN_TIMEOUT
+) -> bool:
+    """Return True if ``ip`` answers like a Tasmota device."""
+    try:
+        payload = send_command(ip, "Status", credentials, timeout=timeout)
+    except TasmotaClientError:
+        return False
+    return is_tasmota_response(payload)
+
+
+def fetch_device(
+    ip: str, credentials: DeviceCredentials | None = None, timeout: float = DEFAULT_TIMEOUT
+) -> Device:
+    """Query full status and build a Device, marking it online/offline."""
+    device = Device(ip=ip)
+    try:
+        payload = send_command(ip, "Status", credentials, timeout=timeout)
+    except TasmotaClientError:
+        device.mark(DeviceStatus.OFFLINE)
+        return device
+
+    if not is_tasmota_response(payload):
+        device.mark(DeviceStatus.OFFLINE)
+        return device
+
+    status = payload.get("Status", {})
+    friendly = status.get("FriendlyName") or []
+    if friendly:
+        device.module_name = str(friendly[0])
+    device.mark(DeviceStatus.ONLINE)
+    return device
+
+
+def trigger_upgrade(ip: str, credentials: DeviceCredentials | None = None) -> TasmotaResult:
+    """Trigger an OTA upgrade using the device's currently configured OtaUrl."""
+    try:
+        payload = send_command(ip, "Upgrade 1", credentials)
+    except TasmotaClientError as exc:
+        return TasmotaResult(success=False, message=str(exc))
+    return TasmotaResult(success=True, message=str(payload))
+
+
+def build_backlog_command(config: DefaultConfig) -> str:
+    """Turn a DefaultConfig into a Tasmota ``Backlog`` command string.
+
+    Empty fields are omitted. Returns an empty string if there is nothing
+    to apply.
+    """
+    field_commands = [
+        ("MqttHost", config.mqtt_host),
+        ("MqttPort", config.mqtt_port),
+        ("MqttUser", config.mqtt_user),
+        ("MqttPassword", config.mqtt_password),
+        ("Topic", config.mqtt_topic),
+        ("NtpServer1", config.ntp_server),
+        ("Timezone", config.timezone),
+    ]
+    commands = [f"{name} {value}" for name, value in field_commands if value]
+    if config.extra_backlog.strip():
+        commands.append(config.extra_backlog.strip())
+    return ";".join(commands)
+
+
+def apply_default_config(
+    ip: str, config: DefaultConfig, credentials: DeviceCredentials | None = None
+) -> TasmotaResult:
+    """Roll out the default configuration to a device via a single Backlog command."""
+    backlog = build_backlog_command(config)
+    if not backlog:
+        return TasmotaResult(success=False, message="Default config is empty, nothing to apply")
+    try:
+        payload = send_command(ip, f"Backlog {backlog}", credentials)
+    except TasmotaClientError as exc:
+        return TasmotaResult(success=False, message=str(exc))
+    return TasmotaResult(success=True, message=str(payload))

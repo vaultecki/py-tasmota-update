@@ -1,0 +1,68 @@
+"""Discover Tasmota devices on the local network."""
+
+from __future__ import annotations
+
+import ipaddress
+import socket
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import cast
+
+from tasmota_update import tasmota_client
+from tasmota_update.models import Device, DeviceCredentials, DeviceStatus
+
+DEFAULT_PREFIX = 24
+DEFAULT_MAX_WORKERS = 50
+
+
+def detect_local_ip() -> str:
+    """Best-effort local IP address used for the default route.
+
+    Opens a UDP socket "connected" to a public address. Since UDP is
+    connectionless this sends no packets - it only asks the OS which local
+    interface/IP would be used to route there. Falls back to loopback if
+    the host has no route at all (e.g. no network connectivity).
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.connect(("8.8.8.8", 80))
+            return cast(str, sock.getsockname()[0])
+        except OSError:
+            return "127.0.0.1"
+
+
+def subnet_hosts(local_ip: str, prefix: int = DEFAULT_PREFIX) -> list[str]:
+    """All usable host addresses in the network containing ``local_ip``."""
+    network = ipaddress.ip_network(f"{local_ip}/{prefix}", strict=False)
+    return [str(host) for host in network.hosts()]
+
+
+def scan_network(
+    hosts: Iterable[str],
+    credentials_lookup: Callable[[str], DeviceCredentials | None] | None = None,
+    max_workers: int = DEFAULT_MAX_WORKERS,
+    timeout: float = tasmota_client.SCAN_TIMEOUT,
+    on_device_found: Callable[[Device], None] | None = None,
+) -> list[Device]:
+    """Probe every address in ``hosts`` in parallel, returning reachable Tasmota devices.
+
+    ``on_device_found`` is invoked (from a worker thread) as soon as each
+    online device is found - useful for streaming results to a GUI via a
+    thread-safe queue instead of waiting for the full scan to finish.
+    """
+    found: list[Device] = []
+
+    def _probe(ip: str) -> Device:
+        creds = credentials_lookup(ip) if credentials_lookup else None
+        return tasmota_client.fetch_device(ip, creds, timeout=timeout)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {executor.submit(_probe, ip): ip for ip in hosts}
+        for future in as_completed(futures):
+            device = future.result()
+            if device.status == DeviceStatus.ONLINE:
+                found.append(device)
+                if on_device_found:
+                    on_device_found(device)
+
+    return found
