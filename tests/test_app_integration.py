@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from tasmota_update.gui import dialogs
 from tasmota_update.gui.app import TasmotaApp
-from tasmota_update.models import Device, DeviceStatus, StoreData
+from tasmota_update.models import Device, DeviceCredentials, DeviceStatus, StoreData
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DISPLAY"),
@@ -49,6 +50,35 @@ def test_update_device_row_updates_existing_row(app: TasmotaApp) -> None:
 
     assert app.devices["10.0.0.6"].status == DeviceStatus.ONLINE
     assert len(app.rows) == 1
+
+
+def test_on_edit_credentials_saves_and_triggers_refresh(
+    app: TasmotaApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new_creds = DeviceCredentials(username="admin", password="secret")
+    monkeypatch.setattr(dialogs, "ask_credentials", lambda *args, **kwargs: new_creds)
+
+    refreshed_ips: list[str] = []
+    monkeypatch.setattr(app, "_refresh_one", refreshed_ips.append)
+
+    app._on_edit_credentials("10.0.0.7")
+
+    assert app.credentials["10.0.0.7"] == new_creds
+    assert refreshed_ips == ["10.0.0.7"]
+
+
+def test_on_edit_credentials_cancelled_does_not_refresh(
+    app: TasmotaApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dialogs, "ask_credentials", lambda *args, **kwargs: None)
+
+    refreshed_ips: list[str] = []
+    monkeypatch.setattr(app, "_refresh_one", refreshed_ips.append)
+
+    app._on_edit_credentials("10.0.0.7")
+
+    assert "10.0.0.7" not in app.credentials
+    assert refreshed_ips == []
 
 
 def test_rows_are_sorted_numerically_by_ip(app: TasmotaApp) -> None:

@@ -206,6 +206,8 @@ class TasmotaApp:
             return
         self.credentials[ip] = new_creds
         self._save_store()
+        self._status_var.set(f"Prüfe {ip} mit neuen Zugangsdaten ...")
+        self._refresh_one(ip)
 
     def _on_remove_device(self, ip: str) -> None:
         if not messagebox.askyesno(
