@@ -49,3 +49,11 @@ def test_firmware_display_placeholder_when_version_missing() -> None:
     result = logic.firmware_display(DeviceStatus.ONLINE, needs_auth=False, firmware_version="")
 
     assert result == "-"
+
+
+def test_auth_gated_button_state_disabled_when_auth_needed() -> None:
+    assert logic.auth_gated_button_state(needs_auth=True) == "disabled"
+
+
+def test_auth_gated_button_state_enabled_when_auth_ok() -> None:
+    assert logic.auth_gated_button_state(needs_auth=False) == "normal"

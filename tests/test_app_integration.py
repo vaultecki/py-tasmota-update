@@ -102,6 +102,23 @@ def test_app_triggers_scan_on_startup(
     assert scan_calls == [True]
 
 
+def test_update_and_config_buttons_disabled_when_auth_needed(app: TasmotaApp) -> None:
+    app._update_device_row(Device(ip="10.0.0.8", status=DeviceStatus.ONLINE, needs_auth=True))
+
+    row = app.rows["10.0.0.8"]
+    assert str(row.update_button["state"]) == "disabled"
+    assert str(row.config_button["state"]) == "disabled"
+
+
+def test_update_and_config_buttons_enabled_once_authenticated(app: TasmotaApp) -> None:
+    app._update_device_row(Device(ip="10.0.0.8", status=DeviceStatus.ONLINE, needs_auth=True))
+    app._update_device_row(Device(ip="10.0.0.8", status=DeviceStatus.ONLINE, needs_auth=False))
+
+    row = app.rows["10.0.0.8"]
+    assert str(row.update_button["state"]) == "normal"
+    assert str(row.config_button["state"]) == "normal"
+
+
 def test_rows_are_sorted_numerically_by_ip(app: TasmotaApp) -> None:
     for ip in ["10.0.0.20", "10.0.0.3", "10.0.0.100", "10.0.0.2"]:
         app._ensure_device(ip)

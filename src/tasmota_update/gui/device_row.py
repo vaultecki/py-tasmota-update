@@ -7,6 +7,7 @@ from collections.abc import Callable
 from tkinter import ttk
 
 from tasmota_update.gui.logic import (
+    auth_gated_button_state,
     device_display_name,
     firmware_display,
     status_color,
@@ -49,12 +50,14 @@ class DeviceRow(ttk.Frame):
             row=0, column=3, sticky="w"
         )
 
-        ttk.Button(self, text="Update", command=lambda: on_update(self.ip)).grid(
-            row=0, column=4, padx=2
+        self.update_button = ttk.Button(
+            self, text="Update", command=lambda: on_update(self.ip)
         )
-        ttk.Button(self, text="Standardkonfig", command=lambda: on_apply_config(self.ip)).grid(
-            row=0, column=5, padx=2
+        self.update_button.grid(row=0, column=4, padx=2)
+        self.config_button = ttk.Button(
+            self, text="Standardkonfig", command=lambda: on_apply_config(self.ip)
         )
+        self.config_button.grid(row=0, column=5, padx=2)
         ttk.Button(self, text="Zugangsdaten", command=lambda: on_edit_credentials(self.ip)).grid(
             row=0, column=6, padx=2
         )
@@ -71,3 +74,6 @@ class DeviceRow(ttk.Frame):
         self.firmware_var.set(
             firmware_display(device.status, device.needs_auth, device.firmware_version)
         )
+        button_state = auth_gated_button_state(device.needs_auth)
+        self.update_button.configure(state=button_state)
+        self.config_button.configure(state=button_state)

@@ -46,3 +46,8 @@ def firmware_display(status: DeviceStatus, needs_auth: bool, firmware_version: s
     if needs_auth:
         return "Zugangsdaten prüfen"
     return firmware_version or "-"
+
+
+def auth_gated_button_state(needs_auth: bool) -> str:
+    """Tk widget state for buttons that require working credentials to succeed."""
+    return "disabled" if needs_auth else "normal"
