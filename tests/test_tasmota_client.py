@@ -6,7 +6,10 @@ import requests_mock as rm_module
 from tasmota_update import tasmota_client
 from tasmota_update.models import DefaultConfig, DeviceCredentials, DeviceStatus
 
-STATUS_OK = {"Status": {"Module": 18, "FriendlyName": ["Plug 1"]}}
+STATUS_OK = {
+    "Status": {"Module": 18, "FriendlyName": ["Plug 1"]},
+    "StatusFWR": {"Version": "13.4.0(release-tasmota)"},
+}
 AUTH_WARNING = {"WARNING": "Need user=<username>&password=<password>"}
 
 
@@ -38,6 +41,8 @@ def test_fetch_device_online_for_401_auth_warning(requests_mock: rm_module.Mocke
     device = tasmota_client.fetch_device("10.0.0.5")
 
     assert device.status == DeviceStatus.ONLINE
+    assert device.needs_auth is True
+    assert device.firmware_version == ""
 
 
 def test_probe_false_on_connection_error(requests_mock: rm_module.Mocker) -> None:
@@ -53,6 +58,15 @@ def test_fetch_device_online_sets_module_name(requests_mock: rm_module.Mocker) -
 
     assert device.status == DeviceStatus.ONLINE
     assert device.module_name == "Plug 1"
+
+
+def test_fetch_device_sets_firmware_version(requests_mock: rm_module.Mocker) -> None:
+    requests_mock.get("http://10.0.0.5/cm", json=STATUS_OK)
+
+    device = tasmota_client.fetch_device("10.0.0.5")
+
+    assert device.firmware_version == "13.4.0(release-tasmota)"
+    assert device.needs_auth is False
     assert device.last_seen is not None
 
 

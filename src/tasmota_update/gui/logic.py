@@ -37,3 +37,12 @@ def status_color(status: DeviceStatus) -> str:
 
 def device_display_name(ip: str, module_name: str) -> str:
     return f"{ip}  ({module_name})" if module_name else ip
+
+
+def firmware_display(status: DeviceStatus, needs_auth: bool, firmware_version: str) -> str:
+    """What to show in the firmware column: version, an auth hint, or nothing."""
+    if status != DeviceStatus.ONLINE:
+        return ""
+    if needs_auth:
+        return "Zugangsdaten prüfen"
+    return firmware_version or "-"

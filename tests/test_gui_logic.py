@@ -24,3 +24,28 @@ def test_status_label_and_color_cover_all_statuses() -> None:
 def test_device_display_name_with_and_without_module_name() -> None:
     assert logic.device_display_name("10.0.0.5", "") == "10.0.0.5"
     assert logic.device_display_name("10.0.0.5", "Plug 1") == "10.0.0.5  (Plug 1)"
+
+
+def test_firmware_display_shows_version_when_authenticated() -> None:
+    result = logic.firmware_display(
+        DeviceStatus.ONLINE, needs_auth=False, firmware_version="13.4.0"
+    )
+
+    assert result == "13.4.0"
+
+
+def test_firmware_display_shows_hint_when_auth_needed() -> None:
+    result = logic.firmware_display(DeviceStatus.ONLINE, needs_auth=True, firmware_version="")
+
+    assert "Zugangsdaten" in result
+
+
+def test_firmware_display_empty_when_not_online() -> None:
+    assert logic.firmware_display(DeviceStatus.OFFLINE, needs_auth=False, firmware_version="") == ""
+    assert logic.firmware_display(DeviceStatus.UNKNOWN, needs_auth=False, firmware_version="") == ""
+
+
+def test_firmware_display_placeholder_when_version_missing() -> None:
+    result = logic.firmware_display(DeviceStatus.ONLINE, needs_auth=False, firmware_version="")
+
+    assert result == "-"

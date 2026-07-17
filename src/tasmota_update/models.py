@@ -46,6 +46,8 @@ class Device:
     mac: str = ""
     status: DeviceStatus = DeviceStatus.UNKNOWN
     last_seen: float | None = None
+    firmware_version: str = ""
+    needs_auth: bool = False
 
     def mark(self, status: DeviceStatus) -> None:
         self.status = status

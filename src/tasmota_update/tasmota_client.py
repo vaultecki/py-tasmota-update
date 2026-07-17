@@ -92,10 +92,16 @@ def probe(
 def fetch_device(
     ip: str, credentials: DeviceCredentials | None = None, timeout: float = DEFAULT_TIMEOUT
 ) -> Device:
-    """Query full status and build a Device, marking it online/offline."""
+    """Query full status (StatusALL) and build a Device, marking it online/offline.
+
+    ``Status 0`` returns everything in one request, including ``StatusFWR``
+    (firmware version) alongside the basic ``Status`` block. If the device
+    answers with an auth WARNING instead, ``needs_auth`` is set so the GUI
+    can show a hint instead of a (unavailable) firmware version.
+    """
     device = Device(ip=ip)
     try:
-        payload = send_command(ip, "Status", credentials, timeout=timeout)
+        payload = send_command(ip, "Status 0", credentials, timeout=timeout)
     except TasmotaClientError:
         device.mark(DeviceStatus.OFFLINE)
         return device
@@ -104,10 +110,21 @@ def fetch_device(
         device.mark(DeviceStatus.OFFLINE)
         return device
 
+    if "WARNING" in payload:
+        device.needs_auth = True
+        device.mark(DeviceStatus.ONLINE)
+        return device
+
     status = payload.get("Status", {})
     friendly = status.get("FriendlyName") or []
     if friendly:
         device.module_name = str(friendly[0])
+
+    firmware = payload.get("StatusFWR", {})
+    version = firmware.get("Version")
+    if version:
+        device.firmware_version = str(version)
+
     device.mark(DeviceStatus.ONLINE)
     return device
 

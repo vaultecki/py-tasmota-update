@@ -6,7 +6,12 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
-from tasmota_update.gui.logic import device_display_name, status_color, status_label
+from tasmota_update.gui.logic import (
+    device_display_name,
+    firmware_display,
+    status_color,
+    status_label,
+)
 from tasmota_update.models import Device
 
 
@@ -39,17 +44,22 @@ class DeviceRow(ttk.Frame):
             row=0, column=2, sticky="w"
         )
 
-        ttk.Button(self, text="Update", command=lambda: on_update(self.ip)).grid(
-            row=0, column=3, padx=2
+        self.firmware_var = tk.StringVar()
+        ttk.Label(self, textvariable=self.firmware_var, width=20, anchor="w").grid(
+            row=0, column=3, sticky="w"
         )
-        ttk.Button(self, text="Standardkonfig", command=lambda: on_apply_config(self.ip)).grid(
+
+        ttk.Button(self, text="Update", command=lambda: on_update(self.ip)).grid(
             row=0, column=4, padx=2
         )
-        ttk.Button(self, text="Zugangsdaten", command=lambda: on_edit_credentials(self.ip)).grid(
+        ttk.Button(self, text="Standardkonfig", command=lambda: on_apply_config(self.ip)).grid(
             row=0, column=5, padx=2
         )
-        ttk.Button(self, text="Entfernen", command=lambda: on_remove(self.ip)).grid(
+        ttk.Button(self, text="Zugangsdaten", command=lambda: on_edit_credentials(self.ip)).grid(
             row=0, column=6, padx=2
+        )
+        ttk.Button(self, text="Entfernen", command=lambda: on_remove(self.ip)).grid(
+            row=0, column=7, padx=2
         )
 
         self.update_device(device)
@@ -58,3 +68,6 @@ class DeviceRow(ttk.Frame):
         self.name_var.set(device_display_name(device.ip, device.module_name))
         self.status_var.set(status_label(device.status))
         self.indicator.itemconfig(self._dot, fill=status_color(device.status))
+        self.firmware_var.set(
+            firmware_display(device.status, device.needs_auth, device.firmware_version)
+        )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import queue
 import threading
 import tkinter as tk
@@ -111,7 +112,13 @@ class TasmotaApp:
             )
             row.pack(fill="x", pady=1)
             self.rows[ip] = row
+            self._resort_rows()
         return self.devices[ip]
+
+    def _resort_rows(self) -> None:
+        for ip in sorted(self.rows, key=ipaddress.ip_address):
+            self.rows[ip].pack_forget()
+            self.rows[ip].pack(fill="x", pady=1)
 
     def _update_device_row(self, device: Device) -> None:
         # _ensure_device only creates the row if the ip is unknown, so it

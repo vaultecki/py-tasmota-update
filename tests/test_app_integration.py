@@ -49,3 +49,12 @@ def test_update_device_row_updates_existing_row(app: TasmotaApp) -> None:
 
     assert app.devices["10.0.0.6"].status == DeviceStatus.ONLINE
     assert len(app.rows) == 1
+
+
+def test_rows_are_sorted_numerically_by_ip(app: TasmotaApp) -> None:
+    for ip in ["10.0.0.20", "10.0.0.3", "10.0.0.100", "10.0.0.2"]:
+        app._ensure_device(ip)
+
+    visual_order = [row.ip for row in app._list_frame.pack_slaves()]  # type: ignore[attr-defined]
+
+    assert visual_order == ["10.0.0.2", "10.0.0.3", "10.0.0.20", "10.0.0.100"]
