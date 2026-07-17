@@ -41,11 +41,19 @@ def send_command(
     credentials: DeviceCredentials | None = None,
     timeout: float = DEFAULT_TIMEOUT,
 ) -> dict[str, Any]:
-    """Send a single command to a Tasmota device and return the parsed JSON body."""
+    """Send a single command to a Tasmota device and return the parsed JSON body.
+
+    Tasmota answers with HTTP 401 (but a valid JSON body, e.g.
+    ``{"WARNING": "Need user=..."}``) when authentication is required but
+    missing or wrong. That is a meaningful, parseable response - not a
+    transport failure - so the status code is deliberately not checked
+    here; callers that need to distinguish "reached but unauthenticated"
+    from "command actually executed" should inspect the payload
+    (see :func:`raise_if_warning`).
+    """
     url = f"http://{ip}/cm"
     try:
         response = requests.get(url, params=_build_params(cmnd, credentials), timeout=timeout)
-        response.raise_for_status()
         result: dict[str, Any] = response.json()
     except requests.RequestException as exc:
         raise TasmotaClientError(f"{ip}: request failed ({exc})") from exc
@@ -57,6 +65,17 @@ def send_command(
 def is_tasmota_response(payload: dict[str, Any]) -> bool:
     """Heuristic to tell a Tasmota status reply apart from an unrelated HTTP server."""
     return "Status" in payload or "StatusSNS" in payload or "WARNING" in payload
+
+
+def raise_if_warning(payload: dict[str, Any]) -> None:
+    """Raise if Tasmota rejected the request (e.g. missing/wrong credentials).
+
+    Tasmota reports this as ``{"WARNING": "..."}`` in an otherwise
+    successfully parsed JSON body, so :func:`send_command` alone cannot
+    tell a rejected command apart from an executed one.
+    """
+    if "WARNING" in payload:
+        raise TasmotaClientError(str(payload["WARNING"]))
 
 
 def probe(
@@ -97,6 +116,7 @@ def trigger_upgrade(ip: str, credentials: DeviceCredentials | None = None) -> Ta
     """Trigger an OTA upgrade using the device's currently configured OtaUrl."""
     try:
         payload = send_command(ip, "Upgrade 1", credentials)
+        raise_if_warning(payload)
     except TasmotaClientError as exc:
         return TasmotaResult(success=False, message=str(exc))
     return TasmotaResult(success=True, message=str(payload))
@@ -132,6 +152,7 @@ def apply_default_config(
         return TasmotaResult(success=False, message="Default config is empty, nothing to apply")
     try:
         payload = send_command(ip, f"Backlog {backlog}", credentials)
+        raise_if_warning(payload)
     except TasmotaClientError as exc:
         return TasmotaResult(success=False, message=str(exc))
     return TasmotaResult(success=True, message=str(payload))
