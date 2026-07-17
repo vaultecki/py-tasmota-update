@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import os
+import tkinter as tk
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from tasmota_update.gui.app import TasmotaApp
+from tasmota_update.models import Device, DeviceStatus, StoreData
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("DISPLAY"),
+    reason="requires a display to create real Tk widgets",
+)
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> Iterator[TasmotaApp]:
+    root = tk.Tk()
+    root.withdraw()
+    application = TasmotaApp(
+        root, StoreData(), "unused-password", store_path=tmp_path / "store.enc"
+    )
+    yield application
+    root.destroy()
+
+
+def test_update_device_row_creates_row_for_previously_unknown_device(app: TasmotaApp) -> None:
+    """Regression test: scan/refresh results for new IPs must not KeyError.
+
+    _update_device_row used to write self.devices[ip] before checking
+    whether a row already existed, which made _ensure_device's own
+    "ip not in self.devices" guard a no-op and skip row creation.
+    """
+    device = Device(ip="10.0.0.5", status=DeviceStatus.ONLINE)
+
+    app._update_device_row(device)
+
+    assert "10.0.0.5" in app.rows
+    assert app.devices["10.0.0.5"].status == DeviceStatus.ONLINE
+
+
+def test_update_device_row_updates_existing_row(app: TasmotaApp) -> None:
+    app._ensure_device("10.0.0.6")
+
+    app._update_device_row(Device(ip="10.0.0.6", status=DeviceStatus.ONLINE))
+
+    assert app.devices["10.0.0.6"].status == DeviceStatus.ONLINE
+    assert len(app.rows) == 1

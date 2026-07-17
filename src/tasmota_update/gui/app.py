@@ -114,9 +114,10 @@ class TasmotaApp:
         return self.devices[ip]
 
     def _update_device_row(self, device: Device) -> None:
+        # _ensure_device only creates the row if the ip is unknown, so it
+        # must run before self.devices is overwritten below.
+        self._ensure_device(device.ip)
         self.devices[device.ip] = device
-        if device.ip not in self.rows:
-            self._ensure_device(device.ip)
         self.rows[device.ip].update_device(device)
 
     # -- toolbar actions ------------------------------------------------
