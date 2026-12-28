@@ -1,6 +1,6 @@
 [project]
 name = "tasmota-update"
-version = "0.1.0"
+version = "0.7"
 description = "Scan the local network for Tasmota WiFi plugs, monitor reachability, trigger OTA updates and roll out a default configuration."
 readme = "README.md"
 requires-python = ">=3.12"

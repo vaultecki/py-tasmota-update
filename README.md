@@ -30,7 +30,7 @@ derivation + PyNaCl `SecretBox`).
 
 The [Package workflow](.github/workflows/package.yml) builds a Windows archive (portable `.exe`
 plus license texts) and a Flatpak bundle, both for x86_64. They are available as artifacts of each
-workflow run. Pushing a tag that matches the version in `pyproject.toml` (e.g. `v0.1.0`) also
+workflow run. Pushing a tag that matches the version in `pyproject.toml` (e.g. `v0.7`) also
 attaches them to a draft GitHub release.
 
 Installing the Flatpak bundle:

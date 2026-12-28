@@ -1,6 +1,6 @@
 name: Package
 
-# Builds the Windows and Flatpak packages. Pushing a tag such as v0.1.0 also
+# Builds the Windows and Flatpak packages. Pushing a tag such as v0.7 also
 # attaches them to a draft release, which has to be published by hand.
 on:
   push:
