@@ -58,7 +58,7 @@ jobs:
           branch: stable
           upload-artifact: false
       - name: Smoke test
-        run: flatpak-builder --disable-rofiles-fuse --run flatpak_app packaging/flatpak/io.github.vaultecki.py_tasmota_update.yml tasmota-update --version
+        run: flatpak build flatpak_app tasmota-update --version
       - uses: actions/upload-artifact@v7
         with:
           name: flatpak
