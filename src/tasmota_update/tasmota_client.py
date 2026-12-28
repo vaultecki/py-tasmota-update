@@ -22,6 +22,9 @@ from tasmota_update.models import (
 DEFAULT_TIMEOUT = 5.0
 SCAN_TIMEOUT = 0.4
 
+# Tasmota only knows a single web user, which is always called "admin".
+DEFAULT_USERNAME = "admin"
+
 
 class TasmotaClientError(Exception):
     """Raised when a Tasmota device cannot be reached or returns an error."""
@@ -29,8 +32,8 @@ class TasmotaClientError(Exception):
 
 def _build_params(cmnd: str, credentials: DeviceCredentials | None) -> dict[str, str]:
     params = {"cmnd": cmnd}
-    if credentials and credentials.username:
-        params["user"] = credentials.username
+    if credentials and (credentials.username or credentials.password):
+        params["user"] = credentials.username or DEFAULT_USERNAME
         params["password"] = credentials.password
     return params
 
@@ -49,33 +52,45 @@ def send_command(
     transport failure - so the status code is deliberately not checked
     here; callers that need to distinguish "reached but unauthenticated"
     from "command actually executed" should inspect the payload
-    (see :func:`raise_if_warning`).
+    (see :func:`raise_if_rejected`).
     """
     url = f"http://{ip}/cm"
     try:
         response = requests.get(url, params=_build_params(cmnd, credentials), timeout=timeout)
-        result: dict[str, Any] = response.json()
-    except requests.RequestException as exc:
-        raise TasmotaClientError(f"{ip}: request failed ({exc})") from exc
+        payload = response.json()
     except ValueError as exc:
-        raise TasmotaClientError(f"{ip}: response was not valid JSON") from exc
-    return result
+        raise TasmotaClientError("response was not valid JSON") from exc
+    except requests.Timeout as exc:
+        raise TasmotaClientError("request timed out") from exc
+    except requests.RequestException as exc:
+        # Never include str(exc): it contains the full URL and with it the
+        # device password, and this message ends up in the GUI.
+        raise TasmotaClientError(f"request failed ({type(exc).__name__})") from exc
+    if not isinstance(payload, dict):
+        raise TasmotaClientError("unexpected response")
+    return payload
 
 
 def is_tasmota_response(payload: dict[str, Any]) -> bool:
     """Heuristic to tell a Tasmota status reply apart from an unrelated HTTP server."""
-    return "Status" in payload or "StatusSNS" in payload or "WARNING" in payload
+    return (
+        isinstance(payload.get("Status"), dict) or "StatusSNS" in payload or "WARNING" in payload
+    )
 
 
-def raise_if_warning(payload: dict[str, Any]) -> None:
-    """Raise if Tasmota rejected the request (e.g. missing/wrong credentials).
+def raise_if_rejected(payload: dict[str, Any]) -> None:
+    """Raise if Tasmota rejected the request.
 
-    Tasmota reports this as ``{"WARNING": "..."}`` in an otherwise
-    successfully parsed JSON body, so :func:`send_command` alone cannot
-    tell a rejected command apart from an executed one.
+    Missing/wrong credentials are reported as ``{"WARNING": "..."}`` and
+    unsupported or invalid commands as ``{"Command": "Unknown"}`` /
+    ``{"Command": "Error"}``, both in an otherwise successfully parsed JSON
+    body, so :func:`send_command` alone cannot tell a rejected command
+    apart from an executed one.
     """
     if "WARNING" in payload:
         raise TasmotaClientError(str(payload["WARNING"]))
+    if payload.get("Command") in ("Unknown", "Error"):
+        raise TasmotaClientError(f"command rejected by device ({payload['Command']})")
 
 
 def probe(
@@ -115,13 +130,15 @@ def fetch_device(
         device.mark(DeviceStatus.ONLINE)
         return device
 
-    status = payload.get("Status", {})
-    friendly = status.get("FriendlyName") or []
+    status = payload.get("Status")
+    friendly = status.get("FriendlyName") if isinstance(status, dict) else None
+    if isinstance(friendly, list):
+        friendly = friendly[0] if friendly else None
     if friendly:
-        device.module_name = str(friendly[0])
+        device.module_name = str(friendly)
 
-    firmware = payload.get("StatusFWR", {})
-    version = firmware.get("Version")
+    firmware = payload.get("StatusFWR")
+    version = firmware.get("Version") if isinstance(firmware, dict) else None
     if version:
         device.firmware_version = str(version)
 
@@ -133,7 +150,7 @@ def trigger_upgrade(ip: str, credentials: DeviceCredentials | None = None) -> Ta
     """Trigger an OTA upgrade using the device's currently configured OtaUrl."""
     try:
         payload = send_command(ip, "Upgrade 1", credentials)
-        raise_if_warning(payload)
+        raise_if_rejected(payload)
     except TasmotaClientError as exc:
         return TasmotaResult(success=False, message=str(exc))
     return TasmotaResult(success=True, message=str(payload))
@@ -144,6 +161,11 @@ def build_backlog_command(config: DefaultConfig) -> str:
 
     Empty fields are omitted. Returns an empty string if there is nothing
     to apply.
+
+    Raises:
+        ValueError: if a field contains ``;``. Backlog uses it to separate
+            commands and has no way to escape it, so the rest of the value
+            would be executed as a command of its own.
     """
     field_commands = [
         ("MqttHost", config.mqtt_host),
@@ -154,6 +176,9 @@ def build_backlog_command(config: DefaultConfig) -> str:
         ("NtpServer1", config.ntp_server),
         ("Timezone", config.timezone),
     ]
+    for name, value in field_commands:
+        if ";" in value:
+            raise ValueError(f"{name} must not contain ';'")
     commands = [f"{name} {value}" for name, value in field_commands if value]
     if config.extra_backlog.strip():
         commands.append(config.extra_backlog.strip())
@@ -164,12 +189,15 @@ def apply_default_config(
     ip: str, config: DefaultConfig, credentials: DeviceCredentials | None = None
 ) -> TasmotaResult:
     """Roll out the default configuration to a device via a single Backlog command."""
-    backlog = build_backlog_command(config)
+    try:
+        backlog = build_backlog_command(config)
+    except ValueError as exc:
+        return TasmotaResult(success=False, message=str(exc))
     if not backlog:
         return TasmotaResult(success=False, message="Default config is empty, nothing to apply")
     try:
         payload = send_command(ip, f"Backlog {backlog}", credentials)
-        raise_if_warning(payload)
+        raise_if_rejected(payload)
     except TasmotaClientError as exc:
         return TasmotaResult(success=False, message=str(exc))
     return TasmotaResult(success=True, message=str(payload))

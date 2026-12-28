@@ -1,0 +1,134 @@
+# Build and install locally:
+#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.vaultecki.py_tasmota_update.yml
+id: io.github.vaultecki.py_tasmota_update
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: tasmota-update
+
+finish-args:
+  # Device scan, OTA triggers and the GitHub version check
+  - --share=network
+  # Tk only supports X11
+  - --socket=x11
+  - --share=ipc
+
+cleanup:
+  - /bin/cffi-gen-src
+  - /bin/idna
+  - /bin/normalizer
+  - /bin/sqlite3_analyzer
+  - /bin/tclsh*
+  - /bin/wish*
+  - /include
+  - /lib/pkgconfig
+  - /share/man
+  - "*.a"
+  - "*.sh"
+
+modules:
+  # The runtime's Python is built without tkinter, so bring our own.
+  - name: tcl
+    subdir: unix
+    post-install:
+      - make install-private-headers
+      - install -Dm644 ../license.terms /app/share/licenses/tcl.txt
+    sources:
+      - type: archive
+        url: https://downloads.sourceforge.net/tcl/tcl8.6.19-src.tar.gz
+        sha256: 667c2d3302c90d9d8c7285a3de744ee8ad97e725b959b4049a0f45a1d7a65238
+
+  - name: tk
+    subdir: unix
+    config-opts:
+      - --with-tcl=/app/lib
+    post-install:
+      - install -Dm644 ../license.terms /app/share/licenses/tk.txt
+    sources:
+      - type: archive
+        url: https://downloads.sourceforge.net/tcl/tk8.6.19-src.tar.gz
+        sha256: 819e4b60ff0ff37595673d69848a90377503366728a310ec9c7af0ef4eb7d013
+
+  - name: python
+    config-opts:
+      - --with-ensurepip=install
+      - --disable-test-modules
+    post-install:
+      - python3.12 -c "import tkinter, ssl, ctypes, hashlib, zlib"
+    cleanup:
+      # Keep /bin/python3.12, the launcher script needs it.
+      - /bin/2to3*
+      - /bin/idle3*
+      - /bin/pip3*
+      - /bin/pydoc3*
+      - /bin/python3
+      - /bin/python3*-config
+      - /lib/python3.12/config-3.12-*
+      - /lib/python3.12/ensurepip
+      - /lib/python3.12/idlelib
+      - /lib/python3.12/site-packages/pip*
+    sources:
+      - type: archive
+        url: https://www.python.org/ftp/python/3.12.16/Python-3.12.16.tar.xz
+        sha256: b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c
+
+  - name: python-dependencies
+    buildsystem: simple
+    build-commands:
+      - python3.12 -m pip install --no-index --no-deps --prefix=/app *.whl
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+        sha256: 7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+      - type: file
+        url: https://files.pythonhosted.org/packages/b1/db/dceb9dd5b231e1da801793f8acc9f3c52a7e1afe40bb1aae37e02b0faad5/cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+        sha256: c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+      - type: file
+        url: https://files.pythonhosted.org/packages/d2/0d/07ab8eb9b7015274353eac2add4067bde1ab1b51912bbae505392905eedd/charset_normalizer-3.5.3-py3-none-any.whl
+        sha256: 96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132
+      - type: file
+        url: https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl
+        sha256: 31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
+      - type: file
+        url: https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl
+        sha256: a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+      - type: file
+        url: https://files.pythonhosted.org/packages/7f/81/d60984052df5c97b1d24365bc1e30024379b42c4edcd79d2436b1b9806f2/pynacl-1.6.2-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+        sha256: 22de65bb9010a725b0dac248f353bb072969c94fa8d6b1f34b87d7953cf7bbe4
+      - type: file
+        url: https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl
+        sha256: 2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+      - type: file
+        url: https://files.pythonhosted.org/packages/2a/6c/4df62db7d535c9b55abf7dfc92f86f15234eb82f7f45ce9ffc2be9f70743/urllib3-2.8.1-py3-none-any.whl
+        sha256: 12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435
+
+  - name: tasmota-update
+    buildsystem: simple
+    build-commands:
+      # setuptools is only needed for building, so keep it out of /app.
+      - python3.12 -m pip install --no-index --target=.build-deps setuptools-*.whl
+      - PYTHONPATH=.build-deps python3.12 -m pip install --no-index --no-deps --no-build-isolation --prefix=/app .
+      - install -Dm644 packaging/flatpak/$FLATPAK_ID.desktop -t /app/share/applications
+      - install -Dm644 packaging/flatpak/$FLATPAK_ID.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 src/tasmota_update/assets/icon.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg
+      - install -Dm644 src/tasmota_update/assets/icon.png /app/share/icons/hicolor/256x256/apps/$FLATPAK_ID.png
+      - install -Dm644 LICENSE -t /app/share/licenses/$FLATPAK_ID
+      - >-
+        python3.12 packaging/collect_licenses.py
+        --file Tcl=/app/share/licenses/tcl.txt
+        --file Tk=/app/share/licenses/tk.txt
+        /app/share/licenses/$FLATPAK_ID/THIRD_PARTY_LICENSES.txt
+      - rm /app/share/licenses/tcl.txt /app/share/licenses/tk.txt
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .flatpak-builder
+          - build
+          - build-dir
+          - dist
+          - venv
+      - type: file
+        url: https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl
+        sha256: ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

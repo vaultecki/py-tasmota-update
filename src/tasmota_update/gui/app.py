@@ -43,16 +43,17 @@ class TasmotaApp:
         self.devices: dict[str, Device] = {}
         self.rows: dict[str, DeviceRow] = {}
         self.latest_firmware_version: str | None = None
+        self._scan_running = False
         self._queue: queue.Queue[_Event] = queue.Queue()
 
-        root.title("Tasmota Steckdosen")
+        root.title("Tasmota Update")
         root.geometry("820x480")
         root.minsize(600, 300)
 
         self._build_toolbar()
         self._build_list()
 
-        self._status_var = tk.StringVar(value="Bereit.")
+        self._status_var = tk.StringVar(value="Ready.")
         ttk.Label(root, textvariable=self._status_var, anchor="w").pack(
             fill="x", padx=6, pady=(0, 4)
         )
@@ -69,17 +70,17 @@ class TasmotaApp:
     def _build_toolbar(self) -> None:
         toolbar = ttk.Frame(self.root, padding=6)
         toolbar.pack(fill="x")
-        ttk.Button(toolbar, text="Netzwerk scannen", command=self._on_scan).pack(
+        ttk.Button(toolbar, text="Scan network", command=self._on_scan).pack(
             side="left", padx=2
         )
-        ttk.Button(toolbar, text="Gerät manuell hinzufügen", command=self._on_add_device).pack(
+        ttk.Button(toolbar, text="Add device", command=self._on_add_device).pack(
             side="left", padx=2
         )
-        ttk.Button(toolbar, text="Alle aktualisieren", command=self._on_update_all).pack(
+        ttk.Button(toolbar, text="Update all", command=self._on_update_all).pack(
             side="left", padx=2
         )
         ttk.Button(
-            toolbar, text="Standardkonfig bearbeiten", command=self._on_edit_default_config
+            toolbar, text="Edit default config", command=self._on_edit_default_config
         ).pack(side="left", padx=2)
 
     def _build_list(self) -> None:
@@ -120,7 +121,13 @@ class TasmotaApp:
         return self.devices[ip]
 
     def _resort_rows(self) -> None:
-        for ip in sorted(self.rows, key=ipaddress.ip_address):
+        def sort_key(ip: str) -> tuple[int, int]:
+            # Stores written by older versions may contain IPv6 addresses,
+            # which cannot be compared to IPv4 ones directly.
+            address = ipaddress.ip_address(ip)
+            return address.version, int(address)
+
+        for ip in sorted(self.rows, key=sort_key):
             self.rows[ip].pack_forget()
             self.rows[ip].pack(fill="x", pady=1)
 
@@ -134,24 +141,28 @@ class TasmotaApp:
     # -- toolbar actions ------------------------------------------------
 
     def _on_scan(self) -> None:
-        self._status_var.set("Scanne Netzwerk ...")
-        threading.Thread(target=self._scan_worker, daemon=True).start()
+        if self._scan_running:
+            return
+        self._scan_running = True
+        self._status_var.set("Scanning network ...")
+        threading.Thread(
+            target=self._scan_worker, args=(list(self.devices),), daemon=True
+        ).start()
 
-    def _scan_worker(self) -> None:
-        local_ip = scanner.detect_local_ip()
-        hosts = scanner.subnet_hosts(local_ip)
-
+    def _scan_worker(self, known_ips: list[str]) -> None:
         def report(device: Device) -> None:
-            # Create a new row for newly discovered devices, but also
-            # update already-known ones (e.g. from stored credentials)
-            # even when they didn't answer this time - otherwise a device
-            # that's temporarily offline keeps showing its stale/"unbekannt"
-            # state forever instead of flipping to "nicht erreichbar".
-            if device.status == DeviceStatus.ONLINE or device.ip in self.devices:
-                self._queue.put(_Event("scan_progress", device))
+            self._queue.put(_Event("scan_progress", device))
 
-        scanner.scan_network(hosts, credentials_lookup=self.credentials.get, on_result=report)
-        self._queue.put(_Event("scan_done"))
+        try:
+            hosts = scanner.subnet_hosts(scanner.detect_local_ip())
+            # Known devices may live outside the local subnet.
+            scanner.scan_network(
+                dict.fromkeys([*hosts, *known_ips]),
+                credentials_lookup=self.credentials.get,
+                on_result=report,
+            )
+        finally:
+            self._queue.put(_Event("scan_done"))
 
     def _check_latest_version_worker(self) -> None:
         version = firmware_check.fetch_latest_version()
@@ -169,27 +180,30 @@ class TasmotaApp:
     def _on_update_all(self) -> None:
         ips = list(self.devices.keys())
         if not ips:
-            messagebox.showinfo("Alle aktualisieren", "Keine Geräte bekannt.", parent=self.root)
+            messagebox.showinfo("Update all", "No known devices.", parent=self.root)
             return
         if not messagebox.askyesno(
-            "Alle aktualisieren",
-            f"OTA-Update für {len(ips)} Geräte auslösen?",
+            "Update all",
+            f"Trigger an OTA update for {len(ips)} device(s)?",
             parent=self.root,
         ):
             return
-        self._status_var.set(f"Aktualisiere {len(ips)} Geräte ...")
+        self._status_var.set(f"Updating {len(ips)} device(s) ...")
         threading.Thread(target=self._update_all_worker, args=(ips,), daemon=True).start()
 
     def _update_all_worker(self, ips: list[str]) -> None:
+        failed = 0
         for ip in ips:
-            self._queue.put(_Event("update_result", (ip, self._trigger_upgrade_if_needed(ip))))
-        self._queue.put(_Event("bulk_update_done"))
+            result = self._trigger_upgrade_if_needed(ip)
+            failed += not result.success
+            self._queue.put(_Event("update_result", (ip, result)))
+        self._queue.put(_Event("bulk_update_done", failed))
 
     def _trigger_upgrade_if_needed(self, ip: str) -> TasmotaResult:
         """Skip the OTA trigger if we can positively confirm the device is already current."""
         device = self.devices.get(ip)
         if device is not None and not self._device_needs_update(device):
-            return TasmotaResult(success=True, message="Bereits aktuell, übersprungen")
+            return TasmotaResult(success=True, message="Already up to date, skipped")
         return tasmota_client.trigger_upgrade(ip, self.credentials.get(ip))
 
     def _device_needs_update(self, device: Device) -> bool:
@@ -209,14 +223,14 @@ class TasmotaApp:
     # -- per-row actions --------------------------------------------------
 
     def _on_update_one(self, ip: str) -> None:
-        self._status_var.set(f"Aktualisiere {ip} ...")
+        self._status_var.set(f"Updating {ip} ...")
         threading.Thread(target=self._update_one_worker, args=(ip,), daemon=True).start()
 
     def _update_one_worker(self, ip: str) -> None:
         self._queue.put(_Event("update_result", (ip, self._trigger_upgrade_if_needed(ip))))
 
     def _on_apply_config_one(self, ip: str) -> None:
-        self._status_var.set(f"Sende Standardkonfig an {ip} ...")
+        self._status_var.set(f"Sending default config to {ip} ...")
         threading.Thread(target=self._apply_config_worker, args=(ip,), daemon=True).start()
 
     def _apply_config_worker(self, ip: str) -> None:
@@ -232,12 +246,12 @@ class TasmotaApp:
             return
         self.credentials[ip] = new_creds
         self._save_store()
-        self._status_var.set(f"Prüfe {ip} mit neuen Zugangsdaten ...")
+        self._status_var.set(f"Checking {ip} with new credentials ...")
         self._refresh_one(ip)
 
     def _on_remove_device(self, ip: str) -> None:
         if not messagebox.askyesno(
-            "Entfernen", f"{ip} aus der Liste entfernen?", parent=self.root
+            "Remove", f"Remove {ip} from the list?", parent=self.root
         ):
             return
         self.devices.pop(ip, None)
@@ -261,7 +275,7 @@ class TasmotaApp:
         try:
             crypto_store.save_store(store, self.master_password, path=self.store_path)
         except OSError as exc:
-            messagebox.showerror("Fehler beim Speichern", str(exc), parent=self.root)
+            messagebox.showerror("Could not save", str(exc), parent=self.root)
 
     # -- background event loop ----------------------------------------
 
@@ -277,14 +291,24 @@ class TasmotaApp:
     def _handle_event(self, event: _Event) -> None:
         if event.kind == "scan_progress":
             device: Device = event.payload
-            self._update_device_row(device)
+            # Only reachable devices get a new row. Known ones are updated
+            # even if they didn't answer, so that a device that went offline
+            # doesn't keep showing its previous state.
+            if device.status == DeviceStatus.ONLINE or device.ip in self.devices:
+                self._update_device_row(device)
         elif event.kind == "scan_done":
-            self._status_var.set("Scan abgeschlossen.")
+            self._scan_running = False
+            self._status_var.set("Scan finished.")
         elif event.kind in ("update_result", "config_result"):
             ip, result = event.payload
             self._on_result(ip, result)
         elif event.kind == "bulk_update_done":
-            self._status_var.set("Alle Updates ausgelöst.")
+            failed: int = event.payload
+            self._status_var.set(
+                f"Updates triggered, {failed} failed."
+                if failed
+                else "All updates triggered."
+            )
         elif event.kind == "latest_version":
             self._on_latest_version(event.payload)
 
@@ -293,12 +317,12 @@ class TasmotaApp:
         for row in self.rows.values():
             row.set_latest_version(version)
         if version:
-            self._status_var.set(f"Aktuelle Tasmota-Version laut GitHub: {version}")
+            self._status_var.set(f"Latest Tasmota version on GitHub: {version}")
         else:
             self._status_var.set(
-                "Aktuelle Tasmota-Version konnte nicht ermittelt werden (offline?)."
+                "Could not determine the latest Tasmota version (offline?)."
             )
 
     def _on_result(self, ip: str, result: TasmotaResult) -> None:
-        prefix = "OK" if result.success else "Fehler"
+        prefix = "OK" if result.success else "Error"
         self._status_var.set(f"{ip}: {prefix} - {result.message}")

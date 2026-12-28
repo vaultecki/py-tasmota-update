@@ -32,7 +32,12 @@ def detect_local_ip() -> str:
 
 
 def subnet_hosts(local_ip: str, prefix: int = DEFAULT_PREFIX) -> list[str]:
-    """All usable host addresses in the network containing ``local_ip``."""
+    """All usable host addresses in the network containing ``local_ip``.
+
+    Empty for a loopback address, i.e. when there is no network to scan.
+    """
+    if ipaddress.ip_address(local_ip).is_loopback:
+        return []
     network = ipaddress.ip_network(f"{local_ip}/{prefix}", strict=False)
     return [str(host) for host in network.hosts()]
 
@@ -50,8 +55,8 @@ def scan_network(
     address, online or not - useful for streaming results to a GUI via a
     thread-safe queue instead of waiting for the full scan to finish. A
     device that was already known but no longer answers must still be
-    reported so its row can flip to "nicht erreichbar" instead of being
-    silently left at its previous/unknown state. Callers that only care
+    reported so its row can flip to "offline" instead of being silently
+    left at its previous/unknown state. Callers that only care
     about newly discovered devices should filter on
     ``device.status == DeviceStatus.ONLINE`` themselves - the returned
     list already does that filtering for the final result.

@@ -1,0 +1,85 @@
+name: Package
+
+# Builds the Windows and Flatpak packages. Pushing a tag such as v0.7 also
+# attaches them to a draft release, which has to be published by hand.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/package.yml", "pyproject.toml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r packaging/requirements.txt --group package
+          python -m pip install --no-deps .
+      - name: Build executable
+        run: pyinstaller packaging/windows/tasmota-update.spec
+      - name: Smoke test
+        timeout-minutes: 2
+        run: |
+          $process = Start-Process dist/tasmota-update.exe --version -Wait -PassThru
+          exit $process.ExitCode
+      - name: Collect license texts
+        run: |
+          python packaging/collect_licenses.py --dist pyinstaller --dist pyinstaller-hooks-contrib dist/THIRD_PARTY_LICENSES.txt
+          Copy-Item LICENSE dist/LICENSE.txt
+      - name: Create archive
+        run: Compress-Archive -Path dist/* -DestinationPath tasmota-update-windows-x86_64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: tasmota-update-windows-x86_64.zip
+          if-no-files-found: error
+
+  flatpak:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: packaging/flatpak/io.github.vaultecki.py_tasmota_update.yml
+          bundle: tasmota-update-linux-x86_64.flatpak
+          branch: stable
+          upload-artifact: false
+      - name: Smoke test
+        run: flatpak build flatpak_app tasmota-update --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: tasmota-update-linux-x86_64.flatpak
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the project version
+        run: grep -Fx "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes artifacts/*

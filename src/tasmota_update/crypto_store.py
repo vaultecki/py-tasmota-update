@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,7 +24,23 @@ from nacl.secret import SecretBox
 
 from tasmota_update.models import StoreData
 
-DEFAULT_STORE_PATH = Path.home() / ".config" / "py-tasmota-update" / "devices.enc"
+
+def default_store_path() -> Path:
+    """Per-user location of the store file.
+
+    Honours ``XDG_CONFIG_HOME`` (inside a Flatpak sandbox this is the only
+    persistent config location) and uses ``%APPDATA%`` on Windows. A store
+    already present in ``~/.config`` keeps being used.
+    """
+    relative = Path("py-tasmota-update") / "devices.enc"
+    fallback = Path.home() / ".config" / relative
+    base = os.environ.get("APPDATA" if sys.platform == "win32" else "XDG_CONFIG_HOME")
+    if not base or fallback.is_file():
+        return fallback
+    return Path(base) / relative
+
+
+DEFAULT_STORE_PATH = default_store_path()
 
 _STORE_VERSION = 1
 _SALT_LEN = nacl.pwhash.argon2id.SALTBYTES
@@ -96,7 +113,7 @@ def load_store(master_password: str, path: Path = DEFAULT_STORE_PATH) -> StoreDa
 
     try:
         envelope = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise StoreError(f"Could not read store file: {exc}") from exc
 
     try:
@@ -105,7 +122,10 @@ def load_store(master_password: str, path: Path = DEFAULT_STORE_PATH) -> StoreDa
     except (KeyError, TypeError, ValueError) as exc:
         raise StoreError("Malformed store file") from exc
 
-    key = _derive_key(master_password, kdf_params)
+    try:
+        key = _derive_key(master_password, kdf_params)
+    except (nacl.exceptions.CryptoError, ValueError) as exc:
+        raise StoreError("Invalid KDF parameters in store file") from exc
     box = SecretBox(key)
     try:
         plaintext = box.decrypt(encrypted)
@@ -117,11 +137,13 @@ def load_store(master_password: str, path: Path = DEFAULT_STORE_PATH) -> StoreDa
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise StoreError("Decrypted store file is not valid JSON") from exc
 
+    if not isinstance(parsed, dict):
+        raise StoreError("Decrypted store file has an unexpected structure")
     return StoreData.from_dict(parsed)
 
 
 def save_store(data: StoreData, master_password: str, path: Path = DEFAULT_STORE_PATH) -> None:
-    """Encrypt ``data`` and atomically write it to ``path``."""
+    """Encrypt ``data`` and atomically write it to ``path``, readable only by the user."""
     path.parent.mkdir(parents=True, exist_ok=True)
 
     salt = nacl.utils.random(_SALT_LEN)
@@ -139,5 +161,9 @@ def save_store(data: StoreData, master_password: str, path: Path = DEFAULT_STORE
     }
 
     tmp_path = path.with_suffix(path.suffix + ".tmp")
-    tmp_path.write_text(json.dumps(envelope), encoding="utf-8")
+    # Drop leftovers of an interrupted save: the mode below only applies to new files.
+    tmp_path.unlink(missing_ok=True)
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+        json.dump(envelope, tmp_file)
     os.replace(tmp_path, path)

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Tasmota Update
+Comment=Scan for Tasmota WiFi plugs and update their firmware
+Exec=tasmota-update
+Icon=io.github.vaultecki.py_tasmota_update
+Terminal=false
+Categories=Network;
+Keywords=Tasmota;OTA;Firmware;MQTT;IoT;
+StartupWMClass=Tasmota-update

@@ -8,9 +8,9 @@ from tasmota_update import firmware_check
 from tasmota_update.models import DeviceStatus
 
 STATUS_LABELS: dict[DeviceStatus, str] = {
-    DeviceStatus.ONLINE: "erreichbar",
-    DeviceStatus.OFFLINE: "nicht erreichbar",
-    DeviceStatus.UNKNOWN: "unbekannt",
+    DeviceStatus.ONLINE: "reachable",
+    DeviceStatus.OFFLINE: "unreachable",
+    DeviceStatus.UNKNOWN: "unknown",
 }
 
 STATUS_COLORS: dict[DeviceStatus, str] = {
@@ -21,8 +21,9 @@ STATUS_COLORS: dict[DeviceStatus, str] = {
 
 
 def is_valid_ip(text: str) -> bool:
+    """True for IPv4 addresses, the only kind the scanner and client support."""
     try:
-        ipaddress.ip_address(text.strip())
+        ipaddress.IPv4Address(text.strip())
     except ValueError:
         return False
     return True
@@ -45,7 +46,7 @@ def firmware_display(status: DeviceStatus, needs_auth: bool, firmware_version: s
     if status != DeviceStatus.ONLINE:
         return ""
     if needs_auth:
-        return "Zugangsdaten prüfen"
+        return "Check credentials"
     return firmware_version or "-"
 
 

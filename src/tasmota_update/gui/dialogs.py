@@ -23,19 +23,23 @@ def prompt_master_password_and_load(
         if password is None:
             return None
         store = crypto_store.create_empty_store()
-        crypto_store.save_store(store, password, path=path)
+        try:
+            crypto_store.save_store(store, password, path=path)
+        except OSError as exc:
+            messagebox.showerror("Could not save", str(exc), parent=root)
+            return None
         return store, password
 
     while True:
         password = simpledialog.askstring(
-            "Master-Passwort", "Master-Passwort eingeben:", show="*", parent=root
+            "Master password", "Enter master password:", show="*", parent=root
         )
         if password is None:
             return None
         try:
             store = crypto_store.load_store(password, path=path)
         except crypto_store.StoreError as exc:
-            messagebox.showerror("Fehler", str(exc), parent=root)
+            messagebox.showerror("Error", str(exc), parent=root)
             continue
         return store, password
 
@@ -43,33 +47,33 @@ def prompt_master_password_and_load(
 def _ask_new_master_password(root: tk.Tk) -> str | None:
     while True:
         password = simpledialog.askstring(
-            "Master-Passwort festlegen",
-            "Es wurde noch keine Config gefunden.\nNeues Master-Passwort festlegen:",
+            "Set master password",
+            "No existing configuration found.\nChoose a new master password:",
             show="*",
             parent=root,
         )
         if password is None:
             return None
         if not password:
-            messagebox.showerror("Fehler", "Passwort darf nicht leer sein.", parent=root)
+            messagebox.showerror("Error", "The password must not be empty.", parent=root)
             continue
         confirm = simpledialog.askstring(
-            "Master-Passwort bestätigen", "Passwort wiederholen:", show="*", parent=root
+            "Confirm master password", "Repeat password:", show="*", parent=root
         )
         if confirm != password:
-            messagebox.showerror("Fehler", "Passwörter stimmen nicht überein.", parent=root)
+            messagebox.showerror("Error", "The passwords do not match.", parent=root)
             continue
         return password
 
 
 def ask_new_device_ip(root: tk.Tk) -> str | None:
     while True:
-        ip = simpledialog.askstring("Gerät hinzufügen", "IP-Adresse der Steckdose:", parent=root)
+        ip = simpledialog.askstring("Add device", "IP address of the plug:", parent=root)
         if ip is None:
             return None
         ip = ip.strip()
         if not is_valid_ip(ip):
-            messagebox.showerror("Fehler", f"'{ip}' ist keine gültige IP-Adresse.", parent=root)
+            messagebox.showerror("Error", f"'{ip}' is not a valid IPv4 address.", parent=root)
             continue
         return ip
 
@@ -79,16 +83,16 @@ class _CredentialsDialog:
         self.result: DeviceCredentials | None = None
 
         top = tk.Toplevel(parent)
-        top.title(f"Zugangsdaten für {ip}")
+        top.title(f"Credentials for {ip}")
         top.transient(parent)
         top.resizable(False, False)
 
-        ttk.Label(top, text="Benutzername:").grid(row=0, column=0, sticky="w", padx=6, pady=4)
+        ttk.Label(top, text="Username:").grid(row=0, column=0, sticky="w", padx=6, pady=4)
         user_entry = ttk.Entry(top)
         user_entry.insert(0, current.username)
         user_entry.grid(row=0, column=1, padx=6, pady=4)
 
-        ttk.Label(top, text="Passwort:").grid(row=1, column=0, sticky="w", padx=6, pady=4)
+        ttk.Label(top, text="Password:").grid(row=1, column=0, sticky="w", padx=6, pady=4)
         password_entry = ttk.Entry(top, show="*")
         password_entry.insert(0, current.password)
         password_entry.grid(row=1, column=1, padx=6, pady=4)
@@ -105,7 +109,7 @@ class _CredentialsDialog:
         button_frame = ttk.Frame(top)
         button_frame.grid(row=2, column=0, columnspan=2, pady=6)
         ttk.Button(button_frame, text="OK", command=on_ok).pack(side="left", padx=4)
-        ttk.Button(button_frame, text="Abbrechen", command=on_cancel).pack(side="left", padx=4)
+        ttk.Button(button_frame, text="Cancel", command=on_cancel).pack(side="left", padx=4)
 
         user_entry.focus_set()
         top.grab_set()
@@ -117,12 +121,12 @@ def ask_credentials(parent: tk.Tk, ip: str, current: DeviceCredentials) -> Devic
 
 
 _DEFAULT_CONFIG_FIELDS: list[tuple[str, str, bool]] = [
-    ("mqtt_host", "MQTT Host", False),
-    ("mqtt_port", "MQTT Port", False),
-    ("mqtt_user", "MQTT User", False),
-    ("mqtt_password", "MQTT Passwort", True),
-    ("mqtt_topic", "MQTT Topic", False),
-    ("ntp_server", "NTP Server", False),
+    ("mqtt_host", "MQTT host", False),
+    ("mqtt_port", "MQTT port", False),
+    ("mqtt_user", "MQTT user", False),
+    ("mqtt_password", "MQTT password", True),
+    ("mqtt_topic", "MQTT topic", False),
+    ("ntp_server", "NTP server", False),
     ("timezone", "Timezone", False),
 ]
 
@@ -132,7 +136,7 @@ class _DefaultConfigDialog:
         self.result: DefaultConfig | None = None
 
         top = tk.Toplevel(parent)
-        top.title("Standardkonfiguration")
+        top.title("Default configuration")
         top.transient(parent)
         top.resizable(False, False)
 
@@ -145,7 +149,7 @@ class _DefaultConfigDialog:
             entries[field_name] = entry
 
         extra_row = len(_DEFAULT_CONFIG_FIELDS)
-        ttk.Label(top, text="Weitere Backlog-Kommandos (z.B. Timer):").grid(
+        ttk.Label(top, text="Additional Backlog commands (e.g. timers):").grid(
             row=extra_row, column=0, columnspan=2, sticky="w", padx=6, pady=(8, 0)
         )
         extra_text = tk.Text(top, width=42, height=4)
@@ -171,7 +175,7 @@ class _DefaultConfigDialog:
         button_frame = ttk.Frame(top)
         button_frame.grid(row=extra_row + 2, column=0, columnspan=2, pady=6)
         ttk.Button(button_frame, text="OK", command=on_ok).pack(side="left", padx=4)
-        ttk.Button(button_frame, text="Abbrechen", command=on_cancel).pack(side="left", padx=4)
+        ttk.Button(button_frame, text="Cancel", command=on_cancel).pack(side="left", padx=4)
 
         top.grab_set()
         top.wait_window()
