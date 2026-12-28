@@ -32,6 +32,7 @@ venv/
 #  before PyInstaller builds the exe, so as to inject date/other infos into it.
 *.manifest
 *.spec
+!packaging/windows/*.spec
 
 # Installer logs
 pip-log.txt
@@ -59,6 +60,10 @@ docs/_build/
 
 # PyBuilder
 target/
+
+# flatpak-builder
+.flatpak-builder/
+*.flatpak
 
 # IDE
 .vscode/

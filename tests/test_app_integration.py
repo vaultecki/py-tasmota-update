@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import tkinter as tk
 from collections.abc import Iterator
 from pathlib import Path
@@ -9,7 +10,7 @@ import pytest
 
 from tasmota_update import firmware_check, scanner, tasmota_client
 from tasmota_update.gui import dialogs
-from tasmota_update.gui.app import TasmotaApp
+from tasmota_update.gui.app import TasmotaApp, _Event
 from tasmota_update.models import Device, DeviceCredentials, DeviceStatus, StoreData, TasmotaResult
 
 pytestmark = pytest.mark.skipif(
@@ -26,11 +27,16 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TasmotaApp]
     monkeypatch.setattr(scanner, "scan_network", lambda *args, **kwargs: [])
     monkeypatch.setattr(firmware_check, "fetch_latest_version", lambda *args, **kwargs: None)
 
+    threads_before = set(threading.enumerate())
     root = tk.Tk()
     root.withdraw()
     application = TasmotaApp(
         root, StoreData(), "unused-password", store_path=tmp_path / "store.enc"
     )
+    # Let the startup workers finish so their events can't interfere with a test.
+    for thread in set(threading.enumerate()) - threads_before:
+        thread.join(timeout=5)
+    application._poll_queue()
     yield application
     root.destroy()
 
@@ -139,8 +145,8 @@ def test_scan_updates_known_but_unreachable_device_to_offline(
 
     scan_network used to only report devices it found ONLINE, so a known
     device that didn't answer this scan was silently skipped: its row
-    stayed at the initial "unbekannt" placeholder forever (with buttons
-    enabled) instead of flipping to "nicht erreichbar".
+    stayed at the initial "unknown" placeholder forever (with buttons
+    enabled) instead of flipping to "offline".
     """
     app._ensure_device("10.0.0.215")
     row = app.rows["10.0.0.215"]
@@ -154,11 +160,11 @@ def test_scan_updates_known_but_unreachable_device_to_offline(
 
     monkeypatch.setattr(scanner, "scan_network", fake_scan_network)
 
-    app._scan_worker()
+    app._scan_worker(["10.0.0.215"])
     app._poll_queue()
 
     assert app.devices["10.0.0.215"].status == DeviceStatus.OFFLINE
-    assert row.status_var.get() == "nicht erreichbar"
+    assert row.status_var.get() == "unreachable"
     assert str(row.update_button["state"]) == "disabled"
     assert str(row.config_button["state"]) == "disabled"
 
@@ -178,7 +184,7 @@ def test_scan_does_not_create_row_for_unknown_offline_ip(
 
     monkeypatch.setattr(scanner, "scan_network", fake_scan_network)
 
-    app._scan_worker()
+    app._scan_worker([])
     app._poll_queue()
 
     assert "10.0.0.250" not in app.rows
@@ -265,3 +271,58 @@ def test_rows_are_sorted_numerically_by_ip(app: TasmotaApp) -> None:
     visual_order = [row.ip for row in app._list_frame.pack_slaves()]  # type: ignore[attr-defined]
 
     assert visual_order == ["10.0.0.2", "10.0.0.3", "10.0.0.20", "10.0.0.100"]
+
+
+def test_scan_includes_known_devices_outside_local_subnet(
+    app: TasmotaApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scanned: list[str] = []
+    monkeypatch.setattr(scanner, "detect_local_ip", lambda: "10.0.0.1")
+    monkeypatch.setattr(scanner, "scan_network", lambda hosts, **kwargs: scanned.extend(hosts))
+
+    app._scan_worker(["10.0.0.5", "192.168.7.7"])
+
+    assert "192.168.7.7" in scanned
+    assert scanned.count("10.0.0.5") == 1
+
+
+def test_scan_can_be_restarted_after_worker_failure(
+    app: TasmotaApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing_scan(*args: object, **kwargs: object) -> list[Device]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(scanner, "scan_network", failing_scan)
+    app._scan_running = True
+
+    with pytest.raises(RuntimeError):
+        app._scan_worker([])
+    app._poll_queue()
+
+    assert app._scan_running is False
+
+
+def test_late_offline_result_does_not_resurrect_removed_device(app: TasmotaApp) -> None:
+    app._queue.put(_Event("scan_progress", Device(ip="10.0.0.5", status=DeviceStatus.OFFLINE)))
+
+    app._poll_queue()
+
+    assert "10.0.0.5" not in app.rows
+
+
+def test_bulk_update_reports_failures(app: TasmotaApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        app, "_trigger_upgrade_if_needed", lambda ip: TasmotaResult(ip == "10.0.0.1", "")
+    )
+
+    app._update_all_worker(["10.0.0.1", "10.0.0.2"])
+    app._poll_queue()
+
+    assert "1 failed" in app._status_var.get()
+
+
+def test_rows_with_mixed_ip_versions_can_be_sorted(app: TasmotaApp) -> None:
+    app._ensure_device("fe80::1")
+    app._ensure_device("10.0.0.2")
+
+    assert set(app.rows) == {"fe80::1", "10.0.0.2"}

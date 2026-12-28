@@ -37,7 +37,7 @@ def test_firmware_display_shows_version_when_authenticated() -> None:
 def test_firmware_display_shows_hint_when_auth_needed() -> None:
     result = logic.firmware_display(DeviceStatus.ONLINE, needs_auth=True, firmware_version="")
 
-    assert "Zugangsdaten" in result
+    assert "credentials" in result
 
 
 def test_firmware_display_empty_when_not_online() -> None:
@@ -138,3 +138,7 @@ def test_update_button_enabled_when_firmware_version_unknown() -> None:
     )
 
     assert result == "normal"
+
+
+def test_is_valid_ip_rejects_ipv6() -> None:
+    assert not logic.is_valid_ip("fe80::1")

@@ -1,0 +1,11 @@
+# Pinned runtime dependencies of the packaged builds.
+# Keep in sync with packaging/flatpak/io.github.vaultecki.py_tasmota_update.yml
+# (checked by tests/test_packaging.py).
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+idna==3.22
+pycparser==3.12
+pynacl==1.6.2
+requests==2.34.2
+urllib3==2.8.1

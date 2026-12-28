@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.vaultecki.py_tasmota_update</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Tasmota Update</name>
+  <summary>Update and configure Tasmota WiFi plugs</summary>
+  <developer id="io.github.vaultecki">
+    <name>ecki</name>
+  </developer>
+  <description>
+    <p>
+      Scans the local network for WiFi plugs running the Tasmota firmware, shows whether they are
+      reachable and which firmware version they run, and triggers OTA updates or rolls out a
+      default configuration, for a single device or for all of them. Credentials are stored
+      encrypted, protected by a master password.
+    </p>
+    <p>This application is not affiliated with the Tasmota project.</p>
+  </description>
+  <launchable type="desktop-id">io.github.vaultecki.py_tasmota_update.desktop</launchable>
+  <url type="homepage">https://github.com/vaultecki/py-tasmota-update</url>
+  <url type="bugtracker">https://github.com/vaultecki/py-tasmota-update/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-28"/>
+  </releases>
+</component>

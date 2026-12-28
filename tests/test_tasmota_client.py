@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 import requests
 import requests_mock as rm_module
 
@@ -165,3 +166,61 @@ def test_apply_default_config_fails_on_auth_warning(requests_mock: rm_module.Moc
     )
 
     assert result.success is False
+
+
+@pytest.mark.parametrize("body", [5, None, [], ["Status"], {"Status": "ok"}])
+def test_fetch_device_offline_for_foreign_json(
+    requests_mock: rm_module.Mocker, body: object
+) -> None:
+    """Other HTTP servers on the LAN must not abort the whole scan."""
+    requests_mock.get("http://10.0.0.5/cm", json=body)
+
+    assert tasmota_client.fetch_device("10.0.0.5").status == DeviceStatus.OFFLINE
+
+
+def test_fetch_device_accepts_friendly_name_as_string(requests_mock: rm_module.Mocker) -> None:
+    requests_mock.get("http://10.0.0.5/cm", json={"Status": {"FriendlyName": "Plug 1"}})
+
+    assert tasmota_client.fetch_device("10.0.0.5").module_name == "Plug 1"
+
+
+def test_error_message_does_not_leak_password(requests_mock: rm_module.Mocker) -> None:
+    requests_mock.get(
+        "http://10.0.0.5/cm",
+        exc=requests.exceptions.ConnectionError("url: /cm?user=admin&password=secret"),
+    )
+
+    result = tasmota_client.trigger_upgrade("10.0.0.5", DeviceCredentials("admin", "secret"))
+
+    assert result.success is False
+    assert "secret" not in result.message
+
+
+def test_password_without_username_uses_admin(requests_mock: rm_module.Mocker) -> None:
+    requests_mock.get("http://10.0.0.5/cm", json=STATUS_OK)
+
+    tasmota_client.send_command("10.0.0.5", "Status", DeviceCredentials(password="secret"))
+
+    request = requests_mock.last_request
+    assert request is not None
+    assert request.qs["user"] == ["admin"]
+    assert request.qs["password"] == ["secret"]
+
+
+@pytest.mark.parametrize("answer", ["Unknown", "Error"])
+def test_trigger_upgrade_fails_on_rejected_command(
+    requests_mock: rm_module.Mocker, answer: str
+) -> None:
+    requests_mock.get("http://10.0.0.5/cm", json={"Command": answer})
+
+    assert tasmota_client.trigger_upgrade("10.0.0.5").success is False
+
+
+def test_apply_default_config_rejects_separator_in_field(requests_mock: rm_module.Mocker) -> None:
+    config = DefaultConfig(mqtt_password="abc;Reset 1")
+
+    result = tasmota_client.apply_default_config("10.0.0.5", config)
+
+    assert result.success is False
+    assert "abc" not in result.message
+    assert requests_mock.call_count == 0

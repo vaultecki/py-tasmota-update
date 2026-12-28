@@ -63,8 +63,8 @@ def test_scan_network_invokes_on_result_for_offline_devices_too(
     """Regression test: callers need offline results too.
 
     A previously known device that stopped answering must still be
-    reported so the GUI can flip its row from "unbekannt"/stale to
-    "nicht erreichbar" instead of silently keeping the old state forever.
+    reported so the GUI can flip its row from "unknown"/stale to
+    "offline" instead of silently keeping the old state forever.
     """
 
     def fake_fetch_device(ip: str, credentials: object, timeout: float) -> Device:
@@ -93,3 +93,7 @@ def test_scan_network_passes_credentials_from_lookup(monkeypatch: pytest.MonkeyP
     scanner.scan_network(["10.0.0.4"], credentials_lookup=lambda ip: creds)
 
     assert seen_credentials == [creds]
+
+
+def test_subnet_hosts_empty_for_loopback() -> None:
+    assert scanner.subnet_hosts("127.0.0.1") == []

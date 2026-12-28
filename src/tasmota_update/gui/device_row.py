@@ -58,13 +58,13 @@ class DeviceRow(ttk.Frame):
         )
         self.update_button.grid(row=0, column=4, padx=2)
         self.config_button = ttk.Button(
-            self, text="Standardkonfig", command=lambda: on_apply_config(self.ip)
+            self, text="Default config", command=lambda: on_apply_config(self.ip)
         )
         self.config_button.grid(row=0, column=5, padx=2)
-        ttk.Button(self, text="Zugangsdaten", command=lambda: on_edit_credentials(self.ip)).grid(
+        ttk.Button(self, text="Credentials", command=lambda: on_edit_credentials(self.ip)).grid(
             row=0, column=6, padx=2
         )
-        ttk.Button(self, text="Entfernen", command=lambda: on_remove(self.ip)).grid(
+        ttk.Button(self, text="Remove", command=lambda: on_remove(self.ip)).grid(
             row=0, column=7, padx=2
         )
 

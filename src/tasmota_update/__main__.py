@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+import argparse
 import tkinter as tk
+from importlib import resources
+from importlib.metadata import version
 
 from tasmota_update.gui import dialogs
 from tasmota_update.gui.app import TasmotaApp
 
 
 def main() -> None:
-    root = tk.Tk()
+    parser = argparse.ArgumentParser(prog="tasmota-update")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('tasmota-update')}"
+    )
+    parser.parse_args()
+
+    # The class name lets Linux desktops match the window to its .desktop file.
+    root = tk.Tk(className="tasmota-update")
+    icon = resources.files("tasmota_update") / "assets" / "icon.png"
+    root.iconphoto(True, tk.PhotoImage(master=root, data=icon.read_bytes()))
     root.withdraw()
 
     loaded = dialogs.prompt_master_password_and_load(root)

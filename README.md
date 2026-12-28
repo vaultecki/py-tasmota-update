@@ -1,53 +1,77 @@
+<img src="src/tasmota_update/assets/icon.svg" alt="" width="96" align="right">
+
 # tasmota-update
 
-Scannt das lokale Netzwerk nach Tasmota-WiFi-Steckdosen und zeigt sie in einer Tkinter-Oberfläche
-an. Pro Gerät sieht man auf einen Blick, ob es erreichbar ist und welche Firmware-Version es
-fährt, und kann ein OTA-Update oder eine Standardkonfiguration (MQTT, NTP, Timezone, Timer, ...)
-auslösen – einzeln oder für alle Geräte auf einmal. IP/User/Passwort-Kombos werden verschlüsselt
-(Argon2id-Keyderivation + PyNaCl `SecretBox`) in `~/.config/py-tasmota-update/devices.enc`
-gespeichert.
+Scans the local network for Tasmota WiFi plugs and lists them in a Tkinter GUI. For each device
+you can see at a glance whether it is reachable and which firmware version it runs, and trigger an
+OTA update or roll out a default configuration (MQTT, NTP, timezone, timers, ...). Updates can
+also be triggered for all devices at once. Credentials are stored encrypted (Argon2id key
+derivation + PyNaCl `SecretBox`).
 
-## Funktionen
+## Features
 
-- Automatischer Netzwerk-Scan (eigenes Subnetz wird erkannt) beim Start und per Knopfdruck;
-  manuelles Hinzufügen einer IP ist zusätzlich möglich.
-- Geräteliste sortiert nach IP, mit Ampel (erreichbar / nicht erreichbar / unbekannt).
-- Erkennt automatisch, ob ein Gerät Zugangsdaten braucht (Tasmota-`WebPassword`), und zeigt das
-  als Hinweis statt der Firmware-Version an, bis passende Zugangsdaten hinterlegt sind – danach
-  wird sofort neu geprüft.
-- Fragt beim Start einmal die aktuellste Tasmota-Version von GitHub ab und sperrt den
-  "Update"-Button für Geräte, die diese Version schon fahren (fällt bei fehlendem Internet auf
-  "Button bleibt aktiv" zurück, statt fälschlich zu blockieren).
-- "Update"- und "Standardkonfig"-Buttons sind gesperrt, solange die Zugangsdaten für ein Gerät
-  nicht funktionieren.
-- "Alle aktualisieren" löst OTA-Updates für alle bekannten Geräte aus und überspringt dabei
-  automatisch die, die schon aktuell sind.
-- Zugangsdaten und Standardkonfiguration werden verschlüsselt in einer lokalen Datei gespeichert,
-  geschützt durch ein Master-Passwort, das nur im Speicher gehalten wird.
+- Automatic network scan (the local /24 subnet is detected) on startup and on demand; devices can
+  also be added manually by IPv4 address, including ones outside the local subnet.
+- Device list sorted by IP, with a status light (reachable / unreachable / unknown).
+- Detects whether a device requires credentials (Tasmota `WebPassword`) and shows a hint instead of
+  the firmware version until working credentials are stored. The device is re-checked right after
+  they are entered. The username may be left empty, in which case Tasmota's default `admin` is used.
+- Looks up the latest Tasmota version on GitHub once at startup and disables the "Update" button
+  for devices already running it. Without internet access the button stays enabled rather than
+  blocking updates by mistake.
+- The "Update" and "Default config" buttons are disabled while a device is
+  unreachable or its credentials don't work.
+- "Update all" triggers OTA updates for all known devices, skipping those that
+  are already up to date.
+- Credentials and the default configuration are stored in an encrypted local file, protected by a
+  master password that is only ever kept in memory.
 
-## Voraussetzungen
+## Packages
 
-- Python >= 3.11
-- Tk muss als Systempaket installiert sein, damit `import tkinter` funktioniert (ist keine
-  pip-Abhängigkeit), z.B. auf Arch: `pacman -S tk`.
+The [Package workflow](.github/workflows/package.yml) builds a Windows archive (portable `.exe`
+plus license texts) and a Flatpak bundle, both for x86_64. They are available as artifacts of each
+workflow run. Pushing a tag that matches the version in `pyproject.toml` (e.g. `v0.1.0`) also
+attaches them to a draft GitHub release.
 
-## Setup
+Installing the Flatpak bundle:
 
 ```sh
-python -m venv venv
-./venv/bin/pip install -e . --group dev
+flatpak install --user tasmota-update-linux-x86_64.flatpak
+flatpak run io.github.vaultecki.py_tasmota_update
 ```
 
-## Starten
+The Windows executable is not code-signed, so SmartScreen may show a warning on first start.
+
+## Running from source
+
+Requirements:
+
+- Python >= 3.12
+- Tk, which is not a pip dependency and has to be installed as a system package on Linux, e.g.
+  `pacman -S tk` on Arch.
 
 ```sh
+python3.12 -m venv venv
+./venv/bin/pip install --upgrade pip   # --group needs pip >= 25.1
+./venv/bin/pip install -e . --group dev
 ./venv/bin/python -m tasmota_update
 ```
 
-Beim ersten Start wird ein Master-Passwort festgelegt, mit dem die Config-Datei verschlüsselt
-wird. Direkt danach startet automatisch ein erster Netzwerk-Scan.
+On first start you choose the master password used to encrypt the store file. The first network
+scan starts right afterwards.
 
-## Qualitätssicherung
+## Where data is stored
+
+| Platform | Store file |
+| --- | --- |
+| Linux | `$XDG_CONFIG_HOME/py-tasmota-update/devices.enc` (default: `~/.config/...`) |
+| Flatpak | `~/.var/app/io.github.vaultecki.py_tasmota_update/config/py-tasmota-update/devices.enc` |
+| Windows | `%APPDATA%\py-tasmota-update\devices.enc` |
+
+An existing store in `~/.config/py-tasmota-update/` takes precedence on Linux and Windows. The
+Flatpak cannot see it; copy the file to the location above to keep using it.
+
+## Development
 
 ```sh
 ./venv/bin/ruff check .
@@ -55,18 +79,40 @@ wird. Direkt danach startet automatisch ein erster Netzwerk-Scan.
 ./venv/bin/pytest
 ```
 
-Ein Teil der GUI-Tests (`tests/test_app_integration.py`) erzeugt echte Tk-Widgets und wird
-übersprungen, wenn keine `DISPLAY`-Umgebung verfügbar ist (z.B. in reinen CI-Containern ohne X11).
+Some GUI tests (`tests/test_app_integration.py`) create real Tk widgets and are skipped if
+`DISPLAY` is not set.
 
-## Projektstruktur
+Building the packages locally:
+
+```sh
+# Flatpak
+flatpak-builder --user --install --force-clean build-dir \
+  packaging/flatpak/io.github.vaultecki.py_tasmota_update.yml
+
+# Windows (run on Windows, output in dist/)
+pip install -r packaging/requirements.txt --group package
+pip install --no-deps .
+pyinstaller packaging/windows/tasmota-update.spec
+```
+
+### Project structure
 
 ```
 src/tasmota_update/
-  scanner.py          Subnetz-Erkennung + paralleler Netzwerk-Scan
-  tasmota_client.py    HTTP-Client für die Tasmota-Kommando-API
-  firmware_check.py    Abfrage der aktuellsten Tasmota-Version (GitHub)
-  crypto_store.py       Verschlüsselte Ablage für Zugangsdaten/Standardkonfig
-  models.py             Datenmodelle (Device, DeviceCredentials, DefaultConfig, ...)
-  gui/                  Tkinter-Oberfläche (Hauptfenster, Dialoge, Geräte-Zeile)
-tests/                Tests zu jedem der obigen Module
+  scanner.py            Subnet detection + parallel network scan
+  tasmota_client.py     HTTP client for the Tasmota command API
+  firmware_check.py     Lookup of the latest Tasmota version (GitHub)
+  crypto_store.py       Encrypted storage for credentials/default config
+  models.py             Data models (Device, DeviceCredentials, DefaultConfig, ...)
+  gui/                  Tkinter GUI (main window, dialogs, device row)
+  assets/               Logo
+packaging/              Flatpak manifest, PyInstaller spec, license collection
+tests/                  Tests
 ```
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). The licenses of the third-party software used and
+bundled are listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+This project is not affiliated with the Tasmota project.
